@@ -1,0 +1,608 @@
+{
+    "gerada_em": "2026-11-28",
+    "codigo": "663f6f16d9251c6d486c8c691badc86cd89ce6079f86e804f04449d344202ddc",
+    "arquivos_de_origem": [
+        "app\/Jobs\/AgregarMetricasCategoria.php",
+        "app\/Services\/Camada3MercadoService.php",
+        "app\/Services\/OnboardingService.php",
+        "database\/data\/catalogos_mapeados\/loja-01.json",
+        "database\/data\/catalogos_mapeados\/loja-02.json",
+        "database\/data\/catalogos_mapeados\/loja-03.json",
+        "database\/data\/catalogos_mapeados\/loja-04.json",
+        "database\/data\/catalogos_mapeados\/loja-06.json",
+        "database\/data\/catalogos_mapeados\/loja-07.json",
+        "database\/data\/catalogos_mapeados\/loja-08.json",
+        "database\/data\/catalogos_mapeados\/loja-09.json",
+        "database\/data\/catalogos_mapeados\/loja-10.json",
+        "database\/data\/catalogos_mapeados\/loja-11.json",
+        "database\/data\/catalogos_mapeados\/loja-13.json",
+        "database\/data\/catalogos_mapeados\/loja-14.json",
+        "database\/data\/catalogos_mapeados\/loja-15.json",
+        "database\/data\/catalogos_mapeados\/loja-16.json",
+        "database\/data\/demo\/premissas.php",
+        "database\/data\/taxonomia.json",
+        "database\/seeders\/CatalogoMapeadoSeeder.php",
+        "database\/seeders\/DemoSeeder.php"
+    ],
+    "antes": {
+        "lojas": {
+            "demo_maremu_demo": 28,
+            "demo_catalogo_maremu_demo": 0,
+            "demo_outros_dominios": 0,
+            "reais": 0,
+            "usuarios_catalogo_maremu_demo": 0,
+            "lojas_reais_com_usuario_do_catalogo": 0
+        },
+        "mundo_demo": {
+            "lojas": 28,
+            "lojas_por_posicionamento_e_faixa": {
+                "medio|acima_80k": 3,
+                "medio|ate_10k": 3,
+                "medio|de_10k_a_30k": 7,
+                "medio|de_30k_a_80k": 3,
+                "popular|ate_10k": 2,
+                "popular|de_10k_a_30k": 3,
+                "popular|de_30k_a_80k": 1,
+                "premium|acima_80k": 1,
+                "premium|de_10k_a_30k": 3,
+                "premium|de_30k_a_80k": 2
+            },
+            "categorias": 126,
+            "produtos": 508,
+            "soma_precos": 119937.3,
+            "soma_custos": 51408.43,
+            "estoque_total": 8369,
+            "pedidos": 2253,
+            "unidades_vendidas": 3168
+        },
+        "catalogo": {
+            "lojas": 0,
+            "lojas_por_posicionamento_e_faixa": [],
+            "categorias": 0,
+            "produtos": 0,
+            "soma_precos": 0.0,
+            "soma_custos": 0.0,
+            "estoque_total": 0,
+            "pedidos": 0,
+            "unidades_vendidas": 0
+        },
+        "reais": {
+            "lojas": 0,
+            "lojas_por_posicionamento_e_faixa": [],
+            "categorias": 0,
+            "produtos": 0,
+            "soma_precos": 0.0,
+            "soma_custos": 0.0,
+            "estoque_total": 0,
+            "pedidos": 0,
+            "unidades_vendidas": 0
+        },
+        "consulente": {
+            "posicionamento": "medio",
+            "faixa_faturamento": "de_10k_a_30k",
+            "categorias": 8,
+            "produtos": 36
+        },
+        "camada3": {
+            "Calças|Geral": {
+                "vende": true,
+                "disponivel": true,
+                "n_lojas": 12,
+                "filtros": [
+                    "posicionamento"
+                ],
+                "preco": {
+                    "p25": 273.09,
+                    "mediana": 303.89,
+                    "p75": 320.15
+                },
+                "margem": {
+                    "p25": 0.5342,
+                    "mediana": 0.5436,
+                    "p75": 0.553
+                }
+            },
+            "Camisetas e tops|Geral": {
+                "vende": true,
+                "disponivel": true,
+                "n_lojas": 6,
+                "filtros": [
+                    "posicionamento",
+                    "faixa_faturamento"
+                ],
+                "preco": {
+                    "p25": 90.21,
+                    "mediana": 95.68,
+                    "p75": 103.68
+                },
+                "margem": {
+                    "p25": 0.5281,
+                    "mediana": 0.5459,
+                    "p75": 0.5615
+                }
+            },
+            "Casacos|Casacos e jaquetas": {
+                "vende": true,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Casacos|Coletes": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Casacos|Outros": {
+                "vende": true,
+                "disponivel": false,
+                "motivo": "sub_categoria_nao_comparavel"
+            },
+            "Conjuntos de roupas|Geral": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Peças únicas|Macacões e macaquinhos": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Pijamas e roupas casuais|Camisolas": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Pijamas e roupas casuais|Pijamas": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas de banho|Geral": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas infantis|Blusas infantis": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas infantis|Calças infantis": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas infantis|Macacões para bebês": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas infantis|Roupas de frio infantis": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas infantis|Roupas para bebês e crianças": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas infantis|Roupas íntimas de crianças": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas infantis|Vestidos infantis": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas íntimas e meias|Babydolls": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas íntimas e meias|Cinta modeladora": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas íntimas e meias|Lingerie": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas íntimas e meias|Meias": {
+                "vende": true,
+                "disponivel": true,
+                "n_lojas": 5,
+                "filtros": [
+                    "posicionamento"
+                ],
+                "preco": {
+                    "p25": 14.73,
+                    "mediana": 14.88,
+                    "p75": 17.01
+                },
+                "margem": {
+                    "p25": 0.5427,
+                    "mediana": 0.5443,
+                    "p75": 0.5647
+                }
+            },
+            "Roupas íntimas e meias|Roupas íntimas": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas íntimas e meias|Sutiãs": {
+                "vende": true,
+                "disponivel": true,
+                "n_lojas": 5,
+                "filtros": [
+                    "posicionamento"
+                ],
+                "preco": {
+                    "p25": 142.42,
+                    "mediana": 152.07,
+                    "p75": 164.19
+                },
+                "margem": {
+                    "p25": 0.5429,
+                    "mediana": 0.5568,
+                    "p75": 0.5577
+                }
+            },
+            "Saias|Minissaias": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Saias|Outros": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "sub_categoria_nao_comparavel"
+            },
+            "Saias|Saias até o joelho": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Saias|Saias longas": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Short-saia|Geral": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Shorts|Geral": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Vestidos|Geral": {
+                "vende": true,
+                "disponivel": true,
+                "n_lojas": 5,
+                "filtros": [
+                    "posicionamento"
+                ],
+                "preco": {
+                    "p25": 229.63,
+                    "mediana": 253.95,
+                    "p75": 277.53
+                },
+                "margem": {
+                    "p25": 0.5386,
+                    "mediana": 0.5469,
+                    "p75": 0.552
+                }
+            }
+        },
+        "taxonomia": {
+            "criar": [],
+            "alterar": []
+        }
+    },
+    "depois": {
+        "lojas": {
+            "demo_maremu_demo": 28,
+            "demo_catalogo_maremu_demo": 14,
+            "demo_outros_dominios": 0,
+            "reais": 0,
+            "usuarios_catalogo_maremu_demo": 14,
+            "lojas_reais_com_usuario_do_catalogo": 0
+        },
+        "mundo_demo": {
+            "lojas": 28,
+            "lojas_por_posicionamento_e_faixa": {
+                "medio|acima_80k": 3,
+                "medio|ate_10k": 3,
+                "medio|de_10k_a_30k": 7,
+                "medio|de_30k_a_80k": 3,
+                "popular|ate_10k": 2,
+                "popular|de_10k_a_30k": 3,
+                "popular|de_30k_a_80k": 1,
+                "premium|acima_80k": 1,
+                "premium|de_10k_a_30k": 3,
+                "premium|de_30k_a_80k": 2
+            },
+            "categorias": 126,
+            "produtos": 508,
+            "soma_precos": 119937.3,
+            "soma_custos": 51408.43,
+            "estoque_total": 8369,
+            "pedidos": 2253,
+            "unidades_vendidas": 3168
+        },
+        "catalogo": {
+            "lojas": 14,
+            "lojas_por_posicionamento_e_faixa": {
+                "medio|de_10k_a_30k": 3,
+                "popular|de_10k_a_30k": 2,
+                "premium|de_10k_a_30k": 9
+            },
+            "categorias": 96,
+            "produtos": 778,
+            "soma_precos": 245970.31,
+            "soma_custos": 96352.51,
+            "estoque_total": 4345,
+            "pedidos": 2945,
+            "unidades_vendidas": 4101
+        },
+        "reais": {
+            "lojas": 0,
+            "lojas_por_posicionamento_e_faixa": [],
+            "categorias": 0,
+            "produtos": 0,
+            "soma_precos": 0.0,
+            "soma_custos": 0.0,
+            "estoque_total": 0,
+            "pedidos": 0,
+            "unidades_vendidas": 0
+        },
+        "consulente": {
+            "posicionamento": "medio",
+            "faixa_faturamento": "de_10k_a_30k",
+            "categorias": 8,
+            "produtos": 36
+        },
+        "camada3": {
+            "Calças|Geral": {
+                "vende": true,
+                "disponivel": true,
+                "n_lojas": 13,
+                "filtros": [
+                    "posicionamento"
+                ],
+                "preco": {
+                    "p25": 260.47,
+                    "mediana": 303.72,
+                    "p75": 315.94
+                },
+                "margem": {
+                    "p25": 0.537,
+                    "mediana": 0.544,
+                    "p75": 0.5523
+                }
+            },
+            "Camisetas e tops|Geral": {
+                "vende": true,
+                "disponivel": true,
+                "n_lojas": 8,
+                "filtros": [
+                    "posicionamento",
+                    "faixa_faturamento"
+                ],
+                "preco": {
+                    "p25": 87.66,
+                    "mediana": 95.68,
+                    "p75": 104.99
+                },
+                "margem": {
+                    "p25": 0.5321,
+                    "mediana": 0.5499,
+                    "p75": 0.559
+                }
+            },
+            "Casacos|Casacos e jaquetas": {
+                "vende": true,
+                "disponivel": true,
+                "n_lojas": 5,
+                "filtros": [
+                    "posicionamento"
+                ],
+                "preco": {
+                    "p25": 389.47,
+                    "mediana": 393.73,
+                    "p75": 403.51
+                },
+                "margem": {
+                    "p25": 0.55,
+                    "mediana": 0.5513,
+                    "p75": 0.5519
+                }
+            },
+            "Casacos|Coletes": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Casacos|Outros": {
+                "vende": true,
+                "disponivel": false,
+                "motivo": "sub_categoria_nao_comparavel"
+            },
+            "Conjuntos de roupas|Geral": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Peças únicas|Macacões e macaquinhos": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Pijamas e roupas casuais|Camisolas": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Pijamas e roupas casuais|Pijamas": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas de banho|Geral": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas infantis|Blusas infantis": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas infantis|Calças infantis": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas infantis|Macacões para bebês": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas infantis|Roupas de frio infantis": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas infantis|Roupas para bebês e crianças": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas infantis|Roupas íntimas de crianças": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas infantis|Vestidos infantis": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas íntimas e meias|Babydolls": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas íntimas e meias|Cinta modeladora": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas íntimas e meias|Lingerie": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas íntimas e meias|Meias": {
+                "vende": true,
+                "disponivel": true,
+                "n_lojas": 5,
+                "filtros": [
+                    "posicionamento"
+                ],
+                "preco": {
+                    "p25": 14.73,
+                    "mediana": 14.88,
+                    "p75": 17.01
+                },
+                "margem": {
+                    "p25": 0.5427,
+                    "mediana": 0.5443,
+                    "p75": 0.5647
+                }
+            },
+            "Roupas íntimas e meias|Roupas íntimas": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Roupas íntimas e meias|Sutiãs": {
+                "vende": true,
+                "disponivel": true,
+                "n_lojas": 5,
+                "filtros": [
+                    "posicionamento"
+                ],
+                "preco": {
+                    "p25": 142.42,
+                    "mediana": 152.07,
+                    "p75": 164.19
+                },
+                "margem": {
+                    "p25": 0.5429,
+                    "mediana": 0.5568,
+                    "p75": 0.5577
+                }
+            },
+            "Saias|Minissaias": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Saias|Outros": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "sub_categoria_nao_comparavel"
+            },
+            "Saias|Saias até o joelho": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Saias|Saias longas": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Short-saia|Geral": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Shorts|Geral": {
+                "vende": false,
+                "disponivel": false,
+                "motivo": "amostra_insuficiente"
+            },
+            "Vestidos|Geral": {
+                "vende": true,
+                "disponivel": true,
+                "n_lojas": 7,
+                "filtros": [
+                    "posicionamento"
+                ],
+                "preco": {
+                    "p25": 217.83,
+                    "mediana": 229.63,
+                    "p75": 265.74
+                },
+                "margem": {
+                    "p25": 0.5428,
+                    "mediana": 0.55,
+                    "p75": 0.551
+                }
+            }
+        },
+        "taxonomia": {
+            "criar": [],
+            "alterar": []
+        }
+    }
+}
