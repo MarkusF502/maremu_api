@@ -10,7 +10,7 @@ use App\Models\User;
 use App\Services\Camada3MercadoService;
 use App\Services\OnboardingService;
 use App\Services\TaxonomiaService;
-use Illuminate\Database\Query\Builder;
+use App\Support\CatalogoMapeado\LojasDoCatalogo;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -233,46 +233,13 @@ class CatalogoMapeadoSeeder extends Seeder
         return (string) $senha;
     }
 
-    /** Lojas do catálogo mapeado: demo e com usuário no domínio próprio. */
-    private function lojasDoCatalogo(): Builder
-    {
-        return DB::table('lojas')
-            ->join('users', 'users.id', '=', 'lojas.user_id')
-            ->where('lojas.is_demo', true)
-            ->where('users.email', 'like', '%@'.self::DOMINIO);
-    }
-
-    /** Apaga só as lojas do catálogo mapeado, em ordem de dependência. */
+    /**
+     * Apaga só as lojas do catálogo mapeado e o que pende delas. É a mesma
+     * remoção do comando `catalogo:remover-lojas` (LojasDoCatalogo).
+     */
     private function limpar(): void
     {
-        $usuarios = $this->lojasDoCatalogo()->pluck('lojas.user_id')->all();
-
-        $lojas = fn () => $this->lojasDoCatalogo()->select('lojas.id');
-        $produtos = fn () => DB::table('produtos')->select('id')->whereIn('loja_id', $lojas());
-        $pedidos = fn () => DB::table('pedidos')->select('id')->whereIn('loja_id', $lojas());
-
-        DB::transaction(function () use ($usuarios, $lojas, $produtos, $pedidos) {
-            DB::table('itens_pedido')->whereIn('pedido_id', $pedidos())->delete();
-            DB::table('itens_pedido')->whereIn('produto_id', $produtos())->delete();
-            DB::table('pedidos')->whereIn('loja_id', $lojas())->delete();
-            DB::table('metricas_categoria_loja')->whereIn('loja_id', $lojas())->delete();
-            DB::table('logs_sugestao_ia')->whereIn('produto_id', $produtos())->delete();
-            DB::table('entradas')->whereIn('loja_id', $lojas())->delete();
-            DB::table('variantes_produto')->whereIn('produto_id', $produtos())->delete();
-            DB::table('produtos')->whereIn('loja_id', $lojas())->delete();
-            DB::table('categorias')->whereIn('loja_id', $lojas())->delete();
-            DB::table('canais_venda_loja')->whereIn('loja_id', $lojas())->delete();
-            DB::table('logs_onboarding_ia')->whereIn('loja_id', $lojas())->delete();
-
-            if ($usuarios !== []) {
-                DB::table('lojas')->where('is_demo', true)->whereIn('user_id', $usuarios)->delete();
-                DB::table('personal_access_tokens')
-                    ->where('tokenable_type', User::class)
-                    ->whereIn('tokenable_id', $usuarios)
-                    ->delete();
-                DB::table('users')->whereIn('id', $usuarios)->delete();
-            }
-        });
+        LojasDoCatalogo::remover();
     }
 
     // ─────────────────────────────────────────────────────────────────────
