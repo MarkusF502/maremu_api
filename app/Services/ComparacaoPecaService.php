@@ -79,7 +79,7 @@ class ComparacaoPecaService
             return $guardado + ['interno' => ['escolhidas' => [], 'descartadas' => 0, 'origem' => 'cache']];
         }
 
-        $anonima = $this->anonimizador->anonimizar($candidatas);
+        $anonima = $this->anonimizador->anonimizar($this->ordemFixa($candidatas));
         $payload = [
             'categoria'       => $pai->nome,
             'peca_da_loja'    => [
@@ -194,6 +194,22 @@ class ComparacaoPecaService
                 }
             }
         }
+
+        return $candidatas;
+    }
+
+    /**
+     * Ordem em que as candidatas vão para a IA: fixa, por sub-categoria e
+     * descrição (empate: posição no catálogo). A mesma peça recebe a mesma
+     * lista na mesma ordem a cada requisição; só os identificadores mudam.
+     * A seleção das 60 (candidatas()) não muda.
+     *
+     * @param  array<int, array{sub_categoria: string, descricao: string, posicao: int}>  $candidatas
+     */
+    public function ordemFixa(array $candidatas): array
+    {
+        usort($candidatas, fn (array $a, array $b) => [mb_strtolower($a['sub_categoria']), mb_strtolower($a['descricao']), $a['posicao']]
+            <=> [mb_strtolower($b['sub_categoria']), mb_strtolower($b['descricao']), $b['posicao']]);
 
         return $candidatas;
     }

@@ -423,16 +423,46 @@ class ComparacaoPecaTest extends TestCase
 
     // ─── candidatas ──────────────────────────────────────────────────────
 
-    public function test_candidatas_sao_da_categoria_pai_com_genero_compativel_primeiro(): void
+    public function test_selecao_das_candidatas_e_da_categoria_pai_com_genero_compativel_primeiro(): void
     {
-        $this->consultar();
-
-        $descricoes = array_column($this->chamadas[0]['candidatas'], 'descricao');
+        $descricoes = array_column(app(ComparacaoPecaService::class)->candidatas('Vestidos', 'Geral', 'feminino'), 'descricao');
 
         $this->assertNotContains('Saia plissada', $descricoes);
         $this->assertSame('Vestido infantil', end($descricoes), 'Gênero incompatível deveria vir por último.');
         // Uma peça de cada loja por vez.
         $this->assertSame(['Vestido linho 100', 'Vestido linho 120', 'Vestido linho 140', 'Vestido linho 160', 'Vestido linho 110'], array_slice($descricoes, 0, 5));
+    }
+
+    public function test_candidatas_vao_para_a_ia_em_ordem_fixa_por_sub_categoria_e_descricao(): void
+    {
+        config(['comparacao_peca.cache' => false]);
+
+        $this->consultar();
+        $this->consultar();
+
+        [$primeira, $segunda] = $this->chamadas;
+        $this->assertSame(
+            ['Vestido infantil', 'Vestido linho 100', 'Vestido linho 110', 'Vestido linho 120', 'Vestido linho 130', 'Vestido linho 140', 'Vestido linho 150', 'Vestido linho 160'],
+            array_column($primeira['candidatas'], 'descricao')
+        );
+        $this->assertSame(array_column($primeira['candidatas'], 'descricao'), array_column($segunda['candidatas'], 'descricao'));
+        $this->assertNotSame(array_column($primeira['candidatas'], 'id'), array_column($segunda['candidatas'], 'id'), 'Os identificadores deveriam mudar.');
+    }
+
+    public function test_no_catalogo_real_a_ordem_enviada_e_por_sub_categoria_e_descricao(): void
+    {
+        $this->app->instance(CatalogoPecasRepository::class, new CatalogoPecasRepository());
+        $servico = app(ComparacaoPecaService::class);
+
+        $ordenadas = $servico->ordemFixa($servico->candidatas('Casacos', 'Coletes', null));
+        $chaves = array_map(fn ($p) => [mb_strtolower($p['sub_categoria']), mb_strtolower($p['descricao'])], $ordenadas);
+        $esperadas = $chaves;
+        sort($esperadas);
+
+        $this->assertCount(60, $ordenadas);
+        $this->assertSame($esperadas, $chaves);
+        $this->assertSame('Casacos e jaquetas', $ordenadas[0]['sub_categoria']);
+        $this->assertSame('Coletes', end($ordenadas)['sub_categoria']);
     }
 
     public function test_no_catalogo_real_no_maximo_60_candidatas_com_a_sub_categoria_igual_primeiro(): void
@@ -556,6 +586,22 @@ class ComparacaoPecaTest extends TestCase
         $relatorio = (string) file_get_contents($saida);
         $this->assertStringContainsString('| Vestido midi de linho | Vestidos › Geral | 7 | 7 | 1,00 |', $relatorio);
         $this->assertStringContainsString('| Vestido linho 100 | 100.00 |', $relatorio);
+        $this->assertStringContainsString('Média do Jaccard (1 peças, sem as recusadas): **1,00**. Abaixo de 0,40: nenhuma. Critério (média ≥ 0,60 e nenhuma abaixo de 0,40): **APROVADO**.', $relatorio);
+    }
+
+    public function test_comando_deixa_a_peca_recusada_fora_da_media_e_reprova_sem_peca_avaliada(): void
+    {
+        $this->escolherDescricoes([]);
+        $saida = $this->pasta.DIRECTORY_SEPARATOR.'relatorio.md';
+
+        $this->artisan('comparacao-peca:estabilidade', [
+            '--email' => $this->loja->user->email, '--rodadas' => 3, '--saida' => $saida, '--confirmar' => true,
+        ])->assertSuccessful();
+
+        $relatorio = (string) file_get_contents($saida);
+        $this->assertStringContainsString('| Vestido midi de linho | Vestidos › Geral | 0 | 0 | - (recusada) |', $relatorio);
+        $this->assertStringContainsString('Média do Jaccard (0 peças, sem as recusadas): **-**.', $relatorio);
+        $this->assertStringContainsString('**REPROVADO**', $relatorio);
     }
 
     public function test_comando_soma_os_tokens_da_anthropic(): void

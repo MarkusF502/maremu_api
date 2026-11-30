@@ -106,6 +106,7 @@ class EstabilidadeComparacaoPeca extends Command
             '|---|---|---|---|---|---|---|',
         ];
         $detalhes = [];
+        $jaccards = [];
         $resumo = [];
 
         foreach ($produtos as $produto) {
@@ -140,11 +141,20 @@ class EstabilidadeComparacaoPeca extends Command
 
             $comuns = array_values(array_intersect(...array_values($porRodada)));
             $uniao = array_values(array_unique(array_merge(...array_values($porRodada))));
+            // Recusada: amostra_insuficiente em todas as rodadas. Fica fora
+            // da média e do piso do critério de aprovação.
+            $recusada = collect($detalhes[$produto->id])->every(fn ($d) => ($d[2]['motivo'] ?? null) === 'amostra_insuficiente');
+            $jaccard = $uniao === [] ? null : count($comuns) / count($uniao);
+
+            if (! $recusada && $jaccard !== null) {
+                $jaccards[$produto->nome] = $jaccard;
+            }
+
             $resumo[] = sprintf('| %s | %s | %d | %d | %s |',
                 $produto->nome,
                 $produto->categoria?->subCategoria?->categoriaPai?->nome.' › '.$produto->categoria?->subCategoria?->nome,
                 count($comuns), count($uniao),
-                $uniao === [] ? '-' : number_format(count($comuns) / count($uniao), 2, ',', ''));
+                ($jaccard === null ? '-' : number_format($jaccard, 2, ',', '')).($recusada ? ' (recusada)' : ''));
         }
 
         $linhas[] = '';
@@ -153,6 +163,17 @@ class EstabilidadeComparacaoPeca extends Command
         $linhas[] = '| peça do lojista | categoria | nas todas as rodadas | escolhidas em alguma | Jaccard |';
         $linhas[] = '|---|---|---|---|---|';
         array_push($linhas, ...$resumo);
+
+        // Critério decidido antes do resultado: média ≥ 0,6 e nenhuma peça
+        // (fora as recusadas) abaixo de 0,4.
+        $media = $jaccards === [] ? null : array_sum($jaccards) / count($jaccards);
+        $abaixo = array_keys(array_filter($jaccards, fn ($j) => $j < 0.4));
+        $aprovado = $media !== null && $media >= 0.6 && $abaixo === [] && ! $interrompido;
+        $linhas[] = '';
+        $linhas[] = sprintf('Média do Jaccard (%d peças, sem as recusadas): **%s**. Abaixo de 0,40: %s. Critério (média ≥ 0,60 e nenhuma abaixo de 0,40): **%s**.',
+            count($jaccards), $media === null ? '-' : number_format($media, 2, ',', ''),
+            $abaixo === [] ? 'nenhuma' : implode(', ', $abaixo), $aprovado ? 'APROVADO' : 'REPROVADO');
+        $this->info(sprintf('Média do Jaccard: %s. Veredito: %s.', $media === null ? '-' : number_format($media, 2, ',', ''), $aprovado ? 'APROVADO' : 'REPROVADO'));
 
         $linhas[] = '';
         $linhas[] = '## Peças escolhidas';

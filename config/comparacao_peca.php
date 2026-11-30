@@ -35,7 +35,7 @@ return [
     'maximo_escolhas' => 20,
 
     // Muda quando o prompt ou o contrato mudam: invalida o cache.
-    'versao_prompt' => 'v2',
+    'versao_prompt' => 'v3',
 
     /*
     | Termos removidos das descrições antes de irem à IA, além de links,
