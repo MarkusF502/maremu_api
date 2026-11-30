@@ -9,6 +9,9 @@ use App\Services\ComparacaoPecaIaInterface;
 use App\Services\ComparacaoPecaService;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Console\Command;
+use Illuminate\Http\Client\Events\RequestSending;
+use Illuminate\Support\Facades\Event;
+use RuntimeException;
 
 /**
  * Mede a estabilidade da seleção da comparação por peça: roda as mesmas
@@ -32,7 +35,8 @@ class EstabilidadeComparacaoPeca extends Command
         {--produtos= : nomes dos produtos, separados por ";" (padrão: alterna as categorias)}
         {--rodadas=3 : rodadas por peça}
         {--maximo-chamadas=30 : teto de chamadas à IA}
-        {--saida= : arquivo .md do relatório (fora do repositório)}';
+        {--saida= : arquivo .md do relatório (fora do repositório)}
+        {--confirmar : não pergunta antes das chamadas reais (execução sem terminal)}';
 
     protected $description = 'Roda a comparação por peça várias vezes, sem cache, e relata a estabilidade da seleção';
 
@@ -72,9 +76,21 @@ class EstabilidadeComparacaoPeca extends Command
         $this->info(sprintf('%d peças × %d rodadas = %d chamadas ao provedor "%s" (modelo %s).',
             count($produtos), $rodadas, $chamadas, $provedor, (string) config('services.'.config('services.ia_provider').'.model')));
 
-        if ($provedor !== 'simulado' && ! $this->confirm('Fazer as chamadas reais?', false)) {
+        if ($provedor !== 'simulado' && ! $this->option('confirmar') && ! $this->confirm('Fazer as chamadas reais?', false)) {
             return self::FAILURE;
         }
+
+        // Teto rígido de requisições HTTP enviadas ao provedor, contando as
+        // novas tentativas do retry: a de número teto + 1 nem sai.
+        $enviadas = 0;
+        Event::listen(RequestSending::class, function () use (&$enviadas, $teto) {
+            if ($enviadas >= $teto) {
+                throw new RuntimeException("Teto de {$teto} requisições à IA atingido.");
+            }
+            $enviadas++;
+        });
+        $tokens = ['entrada' => 0, 'saida' => 0];
+        $interrompido = false;
 
         $todas = $catalogo->pecas();
         $linhas = [
@@ -86,8 +102,8 @@ class EstabilidadeComparacaoPeca extends Command
             '',
             '> Tem preço individual de peças de catálogos reais: não versionar.',
             '',
-            '| peça do lojista | rodada | escolhidas | descartadas | lojas | faixa (p25 / mediana / p75) |',
-            '|---|---|---|---|---|---|',
+            '| peça do lojista | rodada | escolhidas | descartadas | lojas | faixa (p25 / mediana / p75) | tokens entrada / saída |',
+            '|---|---|---|---|---|---|---|',
         ];
         $detalhes = [];
         $resumo = [];
@@ -96,18 +112,28 @@ class EstabilidadeComparacaoPeca extends Command
             $porRodada = [];
 
             for ($r = 1; $r <= $rodadas; $r++) {
+                if ($enviadas >= $teto) {
+                    $interrompido = true;
+                    $this->warn("Teto de {$teto} requisições atingido: parando.");
+                    break 2;
+                }
+
                 $resultado = $servico->comparar($produto, usarCache: false);
+                $uso = $resultado['interno']['tokens'] ?? null;
+                $tokens['entrada'] += $uso['entrada'] ?? 0;
+                $tokens['saida'] += $uso['saida'] ?? 0;
                 $resposta = $resultado['resposta'];
                 $porRodada[$r] = $resultado['interno']['escolhidas'];
                 $faixa = $resposta['disponivel']
                     ? sprintf('%.2f / %.2f / %.2f', $resposta['preco']['p25'], $resposta['preco']['mediana'], $resposta['preco']['p75'])
                     : $resposta['motivo'];
 
-                $linhas[] = sprintf('| %s | %d | %d | %d | %s | %s |',
+                $linhas[] = sprintf('| %s | %d | %d | %d | %s | %s | %s |',
                     $produto->nome, $r, count($porRodada[$r]), $resultado['interno']['descartadas'],
-                    $resposta['n_lojas'] ?? '-', $faixa);
+                    $resposta['n_lojas'] ?? '-', $faixa,
+                    $uso ? $uso['entrada'].' / '.$uso['saida'] : '-');
 
-                $justificativas = array_column($resposta['pecas'] ?? [], 'justificativa');
+                $justificativas = $resultado['interno']['justificativas'] ?? [];
                 $detalhes[$produto->id][$r] = [$porRodada[$r], $justificativas, $resposta];
                 $this->line(sprintf('  %s, rodada %d: %d escolhidas, %s', $produto->nome, $r, count($porRodada[$r]), $faixa));
             }
@@ -132,6 +158,10 @@ class EstabilidadeComparacaoPeca extends Command
         $linhas[] = '## Peças escolhidas';
 
         foreach ($produtos as $produto) {
+            if (! isset($detalhes[$produto->id])) {
+                continue;
+            }
+
             $linhas[] = '';
             $linhas[] = '### '.$produto->nome;
             $linhas[] = '';
@@ -143,7 +173,7 @@ class EstabilidadeComparacaoPeca extends Command
             foreach ($posicoes as $posicao) {
                 $celulas = [];
                 for ($r = 1; $r <= $rodadas; $r++) {
-                    [$escolhidas, $justificativas] = $detalhes[$produto->id][$r];
+                    [$escolhidas, $justificativas] = $detalhes[$produto->id][$r] ?? [[], []];
                     $indice = array_search($posicao, $escolhidas, true);
                     $celulas[] = $indice === false ? '' : ('#'.($indice + 1).' '.str_replace('|', '/', (string) ($justificativas[$indice] ?? '')));
                 }
@@ -152,7 +182,14 @@ class EstabilidadeComparacaoPeca extends Command
             }
         }
 
+        $linhas[] = '';
+        $linhas[] = '## Custo';
+        $linhas[] = '';
+        $linhas[] = sprintf('%d requisições HTTP enviadas ao provedor (teto %d)%s. Tokens: %d de entrada, %d de saída.',
+            $enviadas, $teto, $interrompido ? ', execução interrompida no teto' : '', $tokens['entrada'], $tokens['saida']);
+
         $texto = implode("\n", $linhas)."\n";
+        $this->info(sprintf('Requisições: %d. Tokens: %d entrada, %d saída.', $enviadas, $tokens['entrada'], $tokens['saida']));
 
         if ($saida = $this->option('saida')) {
             file_put_contents($saida, $texto);

@@ -91,6 +91,7 @@ class ComparacaoPecaService
         ];
 
         $inicio = microtime(true);
+        $ia = null;
 
         try {
             $ia = app(ComparacaoPecaIaInterface::class);
@@ -101,9 +102,13 @@ class ComparacaoPecaService
             Log::warning('Comparação por peça: erro da IA.', [
                 'produto_id' => $produto->id,
                 'erro'       => $e::class,
+                'tokens'     => $this->tokens($ia ?? null),
             ]);
 
-            return $this->sem('erro_ia', 'ia');
+            $sem = $this->sem('erro_ia', 'ia');
+            $sem['interno']['tokens'] = $this->tokens($ia ?? null);
+
+            return $sem;
         }
 
         $resultado = $this->resultado($escolhidas);
@@ -115,6 +120,7 @@ class ComparacaoPecaService
             'escolhidas'  => count($escolhidas),
             'descartadas' => $descartadas,
             'disponivel'  => $resultado['disponivel'],
+            'tokens'      => $this->tokens($ia),
             'latencia_ms' => (int) round((microtime(true) - $inicio) * 1000),
         ]);
 
@@ -126,10 +132,18 @@ class ComparacaoPecaService
             'resposta' => $resultado,
             'interno'  => [
                 'escolhidas'  => array_column($escolhidas, 'posicao'),
+                'justificativas' => array_column($escolhidas, 'justificativa'),
                 'descartadas' => $descartadas,
                 'origem'      => 'ia',
+                'tokens'      => $this->tokens($ia),
             ],
         ];
+    }
+
+    /** Tokens da última chamada, quando o provedor informa (Anthropic). */
+    private function tokens(?ComparacaoPecaIaInterface $ia): ?array
+    {
+        return $ia !== null && method_exists($ia, 'usoDeTokens') ? $ia->usoDeTokens() : null;
     }
 
     // ─────────────────────────────────────────────────────────────────────

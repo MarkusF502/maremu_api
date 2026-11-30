@@ -21,6 +21,9 @@ class ComparacaoPecaAnthropicService implements ComparacaoPecaIaInterface
     private string $model;
     private string $baseUrl = 'https://api.anthropic.com/v1/messages';
 
+    /** @var array{entrada: int, saida: int}|null */
+    private ?array $uso = null;
+
     public function __construct()
     {
         $this->apiKey = (string) config('services.anthropic.key');
@@ -63,6 +66,11 @@ class ComparacaoPecaAnthropicService implements ComparacaoPecaIaInterface
             throw new RuntimeException("Erro na API da Anthropic: {$response->status()}");
         }
 
+        $this->uso = [
+            'entrada' => (int) data_get($response->json(), 'usage.input_tokens', 0),
+            'saida'   => (int) data_get($response->json(), 'usage.output_tokens', 0),
+        ];
+
         if (data_get($response->json(), 'stop_reason') === 'max_tokens') {
             throw new RuntimeException('Resposta da Anthropic cortada por max_tokens.');
         }
@@ -79,5 +87,15 @@ class ComparacaoPecaAnthropicService implements ComparacaoPecaIaInterface
     public function identificador(): string
     {
         return 'anthropic';
+    }
+
+    /**
+     * Tokens da última chamada (usage da resposta), para custo e logs.
+     *
+     * @return array{entrada: int, saida: int}|null
+     */
+    public function usoDeTokens(): ?array
+    {
+        return $this->uso;
     }
 }

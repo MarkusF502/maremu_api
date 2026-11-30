@@ -211,8 +211,11 @@ class ComparacaoPecaTest extends TestCase
         $this->assertStringNotContainsString('preco', $json);
         $this->assertStringNotContainsString('R$', $json);
         $this->assertDoesNotMatchRegularExpression('/\d+[.,]\d{1,2}(?!\d)/', $json, 'Número decimal no payload.');
-        $this->assertStringNotContainsString('187', $json);
-        $this->assertStringNotContainsString('93', $json);
+        // Preço e custo do lojista, fora os identificadores (aleatórios, podem ter dígitos).
+        $semIds = json_encode(array_map(fn ($c) => array_diff_key($c, ['id' => 1]), $payload['candidatas'])
+            + ['peca' => $payload['peca_da_loja']], JSON_UNESCAPED_UNICODE);
+        $this->assertStringNotContainsString('187', $semIds);
+        $this->assertStringNotContainsString('93', $semIds);
 
         foreach ($payload['candidatas'] as $candidata) {
             $this->assertSame(['id', 'descricao', 'sub_categoria'], array_keys($candidata));
@@ -553,6 +556,57 @@ class ComparacaoPecaTest extends TestCase
         $relatorio = (string) file_get_contents($saida);
         $this->assertStringContainsString('| Vestido midi de linho | Vestidos › Geral | 7 | 7 | 1,00 |', $relatorio);
         $this->assertStringContainsString('| Vestido linho 100 | 100.00 |', $relatorio);
+    }
+
+    public function test_comando_soma_os_tokens_da_anthropic(): void
+    {
+        $this->usarAnthropic();
+        Http::fake(['api.anthropic.com/*' => function (HttpRequest $request) {
+            $payload = json_decode($request['messages'][0]['content'], true);
+
+            return Http::response([
+                'content' => [['type' => 'text', 'text' => json_encode(['comparaveis' => array_map(
+                    fn ($c) => ['id' => $c['id'], 'justificativa' => 'ok'], array_slice($payload['candidatas'], 0, 7)
+                )])]],
+                'stop_reason' => 'end_turn',
+                'usage' => ['input_tokens' => 100, 'output_tokens' => 40],
+            ]);
+        }]);
+        $saida = $this->pasta.DIRECTORY_SEPARATOR.'relatorio.md';
+
+        $this->artisan('comparacao-peca:estabilidade', [
+            '--email' => $this->loja->user->email, '--rodadas' => 3, '--saida' => $saida, '--confirmar' => true,
+        ])->assertSuccessful();
+
+        Http::assertSentCount(3);
+        $relatorio = (string) file_get_contents($saida);
+        $this->assertStringContainsString('3 requisições HTTP enviadas ao provedor (teto 30). Tokens: 300 de entrada, 120 de saída.', $relatorio);
+        $this->assertStringContainsString('| 100 / 40 |', $relatorio);
+    }
+
+    public function test_teto_do_comando_conta_as_novas_tentativas_e_nao_passa(): void
+    {
+        Sleep::fake();
+        $this->usarAnthropic();
+        Http::fake(['api.anthropic.com/*' => Http::response(['error' => 'overloaded'], 529)]);
+        $saida = $this->pasta.DIRECTORY_SEPARATOR.'relatorio.md';
+
+        // 1 peça × 3 rodadas cabe no teto de 4, mas cada rodada tenta 3 vezes.
+        $this->artisan('comparacao-peca:estabilidade', [
+            '--email' => $this->loja->user->email, '--pecas' => 1, '--rodadas' => 3, '--maximo-chamadas' => 4,
+            '--saida' => $saida, '--confirmar' => true,
+        ])->assertSuccessful();
+
+        Http::assertSentCount(4);
+        $this->assertStringContainsString('4 requisições HTTP enviadas ao provedor (teto 4), execução interrompida no teto.', (string) file_get_contents($saida));
+    }
+
+    private function usarAnthropic(): void
+    {
+        config(['services.ia_provider' => 'anthropic', 'services.anthropic.key' => 'chave-ficticia']);
+        $this->app->offsetUnset(ComparacaoPecaIaInterface::class);
+        (new \App\Providers\AppServiceProvider($this->app))->register();
+        $this->app->instance(CatalogoPecasRepository::class, new CatalogoPecasRepository($this->pasta));
     }
 
     // ─── apoio ───────────────────────────────────────────────────────────
