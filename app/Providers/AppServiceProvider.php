@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Services\AnthropicService;
+use App\Services\CatalogoPecasRepository;
 use App\Services\GeminiService;
 use App\Services\OnboardingIaAnthropicService;
 use App\Services\OnboardingIaGeminiService;
@@ -33,6 +34,10 @@ class AppServiceProvider extends ServiceProvider
                 default     => $this->app->make(GeminiService::class),
             };
         });
+
+        // Catálogo de peças da comparação por peça: lê os JSON uma vez por
+        // processo (as peças e o hash dos arquivos ficam em memória).
+        $this->app->singleton(CatalogoPecasRepository::class, fn () => new CatalogoPecasRepository());
 
         // Mesmo switch de provedor (IA_PROVIDER) aplicado ao onboarding via IA
         // (Tela 2 do onboarding — ver OnboardingIaController). Sem implementação
