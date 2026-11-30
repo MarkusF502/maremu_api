@@ -88,7 +88,7 @@ class DemoSeederTest extends TestCase
         $this->semear();
 
         $this->assertSame(
-            ['disponivel' => false, 'motivo' => 'amostra_insuficiente'],
+            ['disponivel' => false, 'origem_amostra' => 'demo_sintetico', 'motivo' => 'amostra_insuficiente'],
             $this->consultar('Casacos e jaquetas'),
         );
     }
@@ -131,7 +131,7 @@ class DemoSeederTest extends TestCase
         $this->semear();
 
         $this->assertSame(
-            ['disponivel' => false, 'motivo' => 'sub_categoria_nao_comparavel'],
+            ['disponivel' => false, 'origem_amostra' => 'demo_sintetico', 'motivo' => 'sub_categoria_nao_comparavel'],
             $this->consultar('Acessórios de inverno'),
         );
     }
@@ -141,7 +141,7 @@ class DemoSeederTest extends TestCase
         $this->semear();
 
         $this->assertSame(
-            ['disponivel' => false, 'motivo' => 'categoria_sem_classificacao'],
+            ['disponivel' => false, 'origem_amostra' => 'demo_sintetico', 'motivo' => 'categoria_sem_classificacao'],
             $this->consultar('Bazar'),
         );
     }
@@ -389,7 +389,7 @@ class DemoSeederTest extends TestCase
         $categoria = $real->categorias()->whereRelation('subCategoria', 'nome', 'Geral')->first();
 
         $this->assertSame(
-            ['disponivel' => false, 'motivo' => 'amostra_insuficiente'],
+            ['disponivel' => false, 'origem_amostra' => 'real', 'motivo' => 'amostra_insuficiente'],
             $this->mercado->faixaDeMercado($real->fresh(), $categoria),
         );
     }
@@ -404,6 +404,22 @@ class DemoSeederTest extends TestCase
         $this->assertTrue(Loja::where('id', $real->id)->exists());
         $this->assertTrue(User::where('id', $real->user_id)->exists());
         $this->assertSame(1, Loja::where('is_demo', false)->count());
+    }
+
+    public function test_lojas_do_seeder_sao_demo_sintetico_e_entram_na_amostra(): void
+    {
+        $real = $this->criarLojaReal();
+        $this->semear();
+
+        $doSeeder = Loja::whereIn('user_id', User::where('email', 'like', '%@maremu.demo')->select('id'))->get();
+
+        $this->assertNotEmpty($doSeeder);
+        foreach ($doSeeder as $loja) {
+            $this->assertSame('demo_sintetico', $loja->origem_dados, $loja->nome);
+            $this->assertTrue($loja->is_demo, $loja->nome);
+            $this->assertTrue($loja->entra_na_amostra, $loja->nome);
+        }
+        $this->assertSame('real', $real->fresh()->origem_dados);
     }
 
     public function test_nao_apaga_loja_demo_de_outro_dominio(): void

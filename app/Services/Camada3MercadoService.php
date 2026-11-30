@@ -18,8 +18,15 @@ use Illuminate\Support\Facades\DB;
  * contém a distribuição desses pontos: nunca id, nome ou valor de uma loja.
  *
  * Os filtros são aplicados em cascata, do mais rígido para o mais frouxo:
- * mundo (real/demo) → posicionamento → faixa de faturamento, essa última só
+ * origem dos dados → posicionamento → faixa de faturamento, essa última só
  * quando há folga de amostra para pagar o estreitamento.
+ *
+ * Origem dos dados (`lojas.origem_dados`): cada loja só é comparada com lojas
+ * da MESMA origem — real com real, demo sintética (DemoSeeder) com demo
+ * sintética, catálogo mapeado (preços reais de catálogos) com catálogo mapeado.
+ * A resposta diz qual foi (`origem_amostra`), para a tela não apresentar uma
+ * amostra de demonstração como se fosse mercado real. Loja com
+ * `entra_na_amostra = false` nunca entra na amostra de outra loja.
  */
 class Camada3MercadoService
 {
@@ -48,9 +55,12 @@ class Camada3MercadoService
      * Faixa de mercado da sub-categoria de uma categoria da loja.
      *
      * Ausência de dado não é erro: devolve `disponivel => false` com o motivo.
+     * `origem_amostra` vem sempre: é a origem das lojas em que a amostra é (ou
+     * seria) buscada, a mesma da loja consultada.
      *
      * @return array{
      *   disponivel: bool,
+     *   origem_amostra: string,
      *   motivo?: string,
      *   sub_categoria?: array{id: int, nome: string},
      *   n_lojas?: int,
@@ -63,15 +73,16 @@ class Camada3MercadoService
     public function faixaDeMercado(Loja $loja, Categoria $categoria): array
     {
         $subCategoria = $categoria->subCategoria;
+        $origem = $this->origem($loja);
 
         // Categoria anterior à taxonomia, ou ainda não classificada pelo lojista.
         if ($subCategoria === null) {
-            return ['disponivel' => false, 'motivo' => 'categoria_sem_classificacao'];
+            return ['disponivel' => false, 'origem_amostra' => $origem, 'motivo' => 'categoria_sem_classificacao'];
         }
 
         // "Outros" e afins reúnem produtos heterogêneos: comparar não diz nada.
         if (! $subCategoria->comparavel) {
-            return ['disponivel' => false, 'motivo' => 'sub_categoria_nao_comparavel'];
+            return ['disponivel' => false, 'origem_amostra' => $origem, 'motivo' => 'sub_categoria_nao_comparavel'];
         }
 
         $pontos = $this->pontosPorLoja($loja, $subCategoria->id);
@@ -89,13 +100,14 @@ class Camada3MercadoService
         }
 
         if ($pontos->count() < self::MINIMO_LOJAS) {
-            return ['disponivel' => false, 'motivo' => 'amostra_insuficiente'];
+            return ['disponivel' => false, 'origem_amostra' => $origem, 'motivo' => 'amostra_insuficiente'];
         }
 
         $giros = $this->valores($pontos, 'giro');
 
         return [
             'disponivel'    => true,
+            'origem_amostra' => $origem,
             'sub_categoria' => ['id' => $subCategoria->id, 'nome' => $subCategoria->nome],
             'n_lojas'       => $pontos->count(),
             'filtros_aplicados' => $filtros,
@@ -131,9 +143,12 @@ class Camada3MercadoService
             ->where('m.n_produtos', '>', 0)
             // A loja não se compara consigo mesma.
             ->where('m.loja_id', '!=', $loja->id)
-            // Loja real nunca vê dado de demo, e demo nunca vê dado real.
-            // O cast protege o modelo recém-criado, que ainda não leu o default.
-            ->where('l.is_demo', (bool) $loja->is_demo)
+            // Só lojas da mesma origem: real com real, demo sintética com demo
+            // sintética, catálogo mapeado com catálogo mapeado.
+            ->where('l.origem_dados', $this->origem($loja))
+            // Loja fora da amostra (consulente de apresentação) não pesa em
+            // faixa de ninguém.
+            ->where('l.entra_na_amostra', true)
             ->where('l.posicionamento', $loja->posicionamento)
             ->orderBy('m.periodo_referencia')
             ->get([
@@ -166,6 +181,15 @@ class Camada3MercadoService
                 ];
             })
             ->values();
+    }
+
+    /**
+     * Origem dos dados da loja. Sem valor (modelo montado sem os defaults),
+     * vale a do banco: real.
+     */
+    private function origem(Loja $loja): string
+    {
+        return $loja->origem_dados ?? Loja::ORIGEM_REAL;
     }
 
     /**

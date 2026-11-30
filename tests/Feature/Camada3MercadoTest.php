@@ -71,7 +71,7 @@ class Camada3MercadoTest extends TestCase
 
         $this->consultar()
             ->assertOk()
-            ->assertExactJson(['disponivel' => false, 'motivo' => 'amostra_insuficiente']);
+            ->assertExactJson(['disponivel' => false, 'origem_amostra' => 'real', 'motivo' => 'amostra_insuficiente']);
     }
 
     public function test_cinco_lojas_compativeis_formam_amostra(): void
@@ -81,6 +81,7 @@ class Camada3MercadoTest extends TestCase
         $this->consultar()
             ->assertOk()
             ->assertJsonPath('disponivel', true)
+            ->assertJsonPath('origem_amostra', 'real')
             ->assertJsonPath('n_lojas', 5)
             ->assertJsonPath('filtros_aplicados', ['posicionamento'])
             ->assertJsonPath('sub_categoria.id', $this->jeans->id)
@@ -208,6 +209,127 @@ class Camada3MercadoTest extends TestCase
         $this->consultar($categoriaDemo)
             ->assertOk()
             ->assertJsonPath('n_lojas', 5);
+    }
+
+    // ─── origem dos dados ────────────────────────────────────────────────
+
+    /** @return array<string, array{0: string}> */
+    public static function origens(): array
+    {
+        return [
+            'real' => ['real'],
+            'demo_sintetico' => ['demo_sintetico'],
+            'catalogo_mapeado' => ['catalogo_mapeado'],
+        ];
+    }
+
+    /**
+     * Cinco lojas de cada origem, com preço próprio de cada origem: a
+     * consulente de qualquer origem vê só as cinco da dela. Com as três
+     * origens no banco, cobre cada par nos dois sentidos.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('origens')]
+    public function test_cada_origem_so_ve_lojas_da_mesma_origem(string $origem): void
+    {
+        $precos = ['real' => 50, 'demo_sintetico' => 100, 'catalogo_mapeado' => 200];
+        foreach ($precos as $outraOrigem => $preco) {
+            $this->concorrentes(5, metrica: ['preco_mediano' => $preco], origem: $outraOrigem);
+        }
+
+        $consulente = $this->lojaComparavel(origem: $origem);
+        Sanctum::actingAs($consulente->user);
+
+        $resposta = $this->consultar($this->categoria($consulente))
+            ->assertOk()
+            ->assertJsonPath('disponivel', true)
+            ->assertJsonPath('origem_amostra', $origem)
+            ->assertJsonPath('n_lojas', 5);
+
+        $this->assertNumero($precos[$origem], $resposta, 'preco.p25');
+        $this->assertNumero($precos[$origem], $resposta, 'preco.p75');
+    }
+
+    /** Lojas de outras origens não completam uma amostra curta. */
+    #[\PHPUnit\Framework\Attributes\DataProvider('origens')]
+    public function test_outras_origens_nao_completam_a_amostra(string $origem): void
+    {
+        foreach (array_keys(self::origens()) as $outraOrigem) {
+            $this->concorrentes($outraOrigem === $origem ? 4 : 10, origem: $outraOrigem);
+        }
+
+        $consulente = $this->lojaComparavel(origem: $origem);
+        Sanctum::actingAs($consulente->user);
+
+        $this->consultar($this->categoria($consulente))
+            ->assertOk()
+            ->assertExactJson(['disponivel' => false, 'origem_amostra' => $origem, 'motivo' => 'amostra_insuficiente']);
+    }
+
+    /** A camada 3 lê a origem, não is_demo: duas origens demo não se misturam. */
+    public function test_demo_sintetico_e_catalogo_mapeado_nao_se_misturam_apesar_de_is_demo(): void
+    {
+        $this->concorrentes(3, origem: 'demo_sintetico');
+        $this->concorrentes(3, origem: 'catalogo_mapeado');
+
+        foreach (['demo_sintetico', 'catalogo_mapeado'] as $origem) {
+            $consulente = $this->lojaComparavel(origem: $origem);
+            $this->assertTrue((bool) $consulente->fresh()->is_demo);
+            Sanctum::actingAs($consulente->user);
+
+            $this->consultar($this->categoria($consulente))
+                ->assertOk()
+                ->assertJsonPath('motivo', 'amostra_insuficiente');
+        }
+    }
+
+    // ─── entra_na_amostra ────────────────────────────────────────────────
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('origens')]
+    public function test_loja_fora_da_amostra_nunca_aparece_na_amostra_de_outra(string $origem): void
+    {
+        // Cinco lojas da origem, uma delas fora da amostra, com preço absurdo.
+        $this->concorrentes(4, origem: $origem);
+        $this->concorrentes(1, metrica: ['preco_mediano' => 9_999], origem: $origem, foraDaAmostra: true);
+
+        $consulente = $this->lojaComparavel(origem: $origem);
+        Sanctum::actingAs($consulente->user);
+        $categoria = $this->categoria($consulente);
+
+        $this->consultar($categoria)
+            ->assertOk()
+            ->assertJsonPath('motivo', 'amostra_insuficiente');
+
+        // Com uma quinta loja que entra, a amostra fecha sem a de fora.
+        $this->concorrentes(1, metrica: ['preco_mediano' => 50], origem: $origem);
+
+        $resposta = $this->consultar($categoria)
+            ->assertOk()
+            ->assertJsonPath('n_lojas', 5);
+        $this->assertNumero(50.0, $resposta, 'preco.p75');
+    }
+
+    public function test_loja_fora_da_amostra_ve_a_propria_faixa(): void
+    {
+        $consulente = $this->lojaComparavel(origem: 'catalogo_mapeado', foraDaAmostra: true);
+        $this->concorrentes(5, origem: 'catalogo_mapeado');
+        Sanctum::actingAs($consulente->user);
+
+        $this->consultar($this->categoria($consulente))
+            ->assertOk()
+            ->assertJsonPath('disponivel', true)
+            ->assertJsonPath('origem_amostra', 'catalogo_mapeado')
+            ->assertJsonPath('n_lojas', 5);
+    }
+
+    public function test_duas_lojas_fora_da_amostra_nao_se_veem(): void
+    {
+        $this->concorrentes(5, origem: 'catalogo_mapeado', foraDaAmostra: true);
+        $consulente = $this->lojaComparavel(origem: 'catalogo_mapeado', foraDaAmostra: true);
+        Sanctum::actingAs($consulente->user);
+
+        $this->consultar($this->categoria($consulente))
+            ->assertOk()
+            ->assertJsonPath('motivo', 'amostra_insuficiente');
     }
 
     public function test_posicionamento_diferente_nao_entra_na_amostra(): void
@@ -346,7 +468,7 @@ class Camada3MercadoTest extends TestCase
 
         $this->consultar($categoria)
             ->assertOk()
-            ->assertExactJson(['disponivel' => false, 'motivo' => 'sub_categoria_nao_comparavel']);
+            ->assertExactJson(['disponivel' => false, 'origem_amostra' => 'real', 'motivo' => 'sub_categoria_nao_comparavel']);
     }
 
     public function test_categoria_sem_classificacao(): void
@@ -359,7 +481,7 @@ class Camada3MercadoTest extends TestCase
 
         $this->consultar($semClassificacao)
             ->assertOk()
-            ->assertExactJson(['disponivel' => false, 'motivo' => 'categoria_sem_classificacao']);
+            ->assertExactJson(['disponivel' => false, 'origem_amostra' => 'real', 'motivo' => 'categoria_sem_classificacao']);
     }
 
     // ─── anonimato ───────────────────────────────────────────────────────
@@ -466,11 +588,13 @@ class Camada3MercadoTest extends TestCase
         array $loja = [],
         bool $demo = false,
         ?int $subCategoriaId = null,
+        ?string $origem = null,
+        bool $foraDaAmostra = false,
     ): array {
         $lojas = [];
 
         for ($i = 0; $i < $quantidade; $i++) {
-            $outra = $this->lojaComparavel($loja, $demo);
+            $outra = $this->lojaComparavel($loja, $demo, $origem, $foraDaAmostra);
             $this->metrica($this->categoria($outra, $subCategoriaId), $metrica);
             $lojas[] = $outra;
         }
@@ -478,9 +602,19 @@ class Camada3MercadoTest extends TestCase
         return $lojas;
     }
 
-    private function lojaComparavel(array $atributos = [], bool $demo = false): Loja
-    {
+    private function lojaComparavel(
+        array $atributos = [],
+        bool $demo = false,
+        ?string $origem = null,
+        bool $foraDaAmostra = false,
+    ): Loja {
         $factory = $demo ? Loja::factory()->demo() : Loja::factory();
+        if ($origem !== null) {
+            $factory = $factory->origem($origem);
+        }
+        if ($foraDaAmostra) {
+            $factory = $factory->foraDaAmostra();
+        }
 
         return $factory->create(array_merge([
             'posicionamento' => 'medio',
