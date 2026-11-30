@@ -13,7 +13,7 @@ use RuntimeException;
  * mesmos parâmetros da precificação.
  *
  * A IA só escolhe identificadores da lista anônima e justifica cada um.
- * Nunca devolve preço: a faixa é calculada pelo sistema
+ * Não recebe nem devolve preço: a faixa é calculada pelo sistema
  * (ComparacaoPecaService), que também valida a resposta.
  */
 interface ComparacaoPecaIaInterface
@@ -23,7 +23,7 @@ interface ComparacaoPecaIaInterface
      *   categoria: string,
      *   peca_da_loja: array{descricao: string, sub_categoria: string},
      *   maximo_escolhas: int,
-     *   candidatas: array<int, array{id: string, descricao: string, sub_categoria: string, preco: float}>,
+     *   candidatas: array<int, array{id: string, descricao: string, sub_categoria: string}>,
      * }  $payload  saída de ComparacaoPecaService (já anonimizada)
      * @return array resposta decodificada, no formato {comparaveis: [{id, justificativa}]};
      *               a validação de conteúdo é do ComparacaoPecaService

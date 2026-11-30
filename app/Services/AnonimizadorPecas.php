@@ -6,9 +6,11 @@ namespace App\Services;
  * AnonimizadorPecas
  *
  * Intermediário entre o catálogo de peças e a IA. Monta a lista enviada com
- * só quatro campos por peça: um identificador aleatório desta requisição, a
- * descrição limpa, a sub-categoria e o preço. Nunca a loja, nem o
- * identificador interno dela, nem o nome fictício, nem link.
+ * só três campos por peça: um identificador aleatório desta requisição, a
+ * descrição limpa e a sub-categoria. Nunca o preço (a IA escolhe pela peça,
+ * não pelo preço, e assim não há circularidade com a faixa), nem a loja, nem
+ * o identificador interno dela, nem o nome fictício, nem link. O preço fica
+ * no mapa do servidor, para a faixa e para a lista mostrada ao lojista.
  *
  * Os identificadores mudam a cada chamada de anonimizar(); o mapa de volta
  * (identificador → peça com a loja) fica só no servidor, no retorno do
@@ -53,7 +55,7 @@ class AnonimizadorPecas
      *
      * @param  array<int, array{loja: string, descricao: string, sub_categoria: string, preco: float}>  $pecas
      * @return array{
-     *   candidatas: array<int, array{id: string, descricao: string, sub_categoria: string, preco: float}>,
+     *   candidatas: array<int, array{id: string, descricao: string, sub_categoria: string}>,
      *   mapa: array<string, array{loja: string, descricao: string, sub_categoria: string, preco: float}>,
      * }
      */
@@ -80,7 +82,6 @@ class AnonimizadorPecas
                 'id'            => $id,
                 'descricao'     => $descricao,
                 'sub_categoria' => (string) $peca['sub_categoria'],
-                'preco'         => round((float) $peca['preco'], 2),
             ];
         }
 

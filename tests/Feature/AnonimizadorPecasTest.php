@@ -22,16 +22,47 @@ class AnonimizadorPecasTest extends TestCase
         return app(AnonimizadorPecas::class)->anonimizar(app(CatalogoPecasRepository::class)->pecas());
     }
 
-    public function test_cada_candidata_leva_so_id_descricao_sub_categoria_e_preco(): void
+    public function test_cada_candidata_leva_so_id_descricao_e_sub_categoria(): void
     {
         $candidatas = $this->catalogoAnonimizado()['candidatas'];
 
         $this->assertCount(777, $candidatas);
 
         foreach ($candidatas as $candidata) {
-            $this->assertSame(['id', 'descricao', 'sub_categoria', 'preco'], array_keys($candidata));
+            $this->assertSame(['id', 'descricao', 'sub_categoria'], array_keys($candidata));
             $this->assertMatchesRegularExpression('/^[a-z2-9]{6}$/', $candidata['id']);
-            $this->assertIsFloat($candidata['preco']);
+        }
+    }
+
+    /**
+     * Nenhum preço sai para a IA, nem como número com cara de preço. As
+     * descrições do catálogo só têm números de peça ("100% linho", "manga
+     * 3/4", "tamanhos 4 ao 10"), nunca decimais nem R$.
+     */
+    public function test_nenhum_preco_nem_numero_com_cara_de_preco_sai_no_payload(): void
+    {
+        $anonima = $this->catalogoAnonimizado();
+        $json = json_encode($anonima['candidatas'], JSON_UNESCAPED_UNICODE);
+
+        $this->assertStringNotContainsString('preco', mb_strtolower($json));
+        $this->assertStringNotContainsString('preço', mb_strtolower($json));
+        $this->assertStringNotContainsString('r$', mb_strtolower($json));
+        $this->assertDoesNotMatchRegularExpression('/\d+[.,]\d{1,2}(?!\d)/', $json, 'Número decimal no payload.');
+
+        foreach ($anonima['candidatas'] as $candidata) {
+            // Todo valor é texto: nenhum número solto.
+            foreach ($candidata as $campo => $valor) {
+                $this->assertIsString($valor, "Campo {$campo} não é texto.");
+            }
+
+            // Fora a descrição (texto da peça) e o id, nenhum dígito.
+            $this->assertDoesNotMatchRegularExpression('/\d/', $candidata['sub_categoria']);
+
+            // O preço desta peça, em qualquer formato com centavos, não aparece.
+            $preco = (float) $anonima['mapa'][$candidata['id']]['preco'];
+            foreach ([sprintf('%.2f', $preco), str_replace('.', ',', sprintf('%.2f', $preco)), number_format($preco, 2, ',', '.')] as $formato) {
+                $this->assertStringNotContainsString($formato, json_encode($candidata, JSON_UNESCAPED_UNICODE));
+            }
         }
     }
 
@@ -86,7 +117,9 @@ class AnonimizadorPecasTest extends TestCase
             $peca = $primeira['mapa'][$candidata['id']];
             $this->assertMatchesRegularExpression('/^loja-\d{2}$/', $peca['loja']);
             $this->assertSame($candidata['descricao'], $peca['descricao']);
-            $this->assertSame($candidata['preco'], round($peca['preco'], 2));
+            // O preço fica só no mapa do servidor.
+            $this->assertIsFloat($peca['preco']);
+            $this->assertGreaterThan(0, $peca['preco']);
         }
     }
 

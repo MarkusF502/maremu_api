@@ -18,8 +18,9 @@ use Throwable;
  *   1. candidatas: peças do catálogo da mesma categoria-pai, no máximo 60,
  *      as de sub-categoria igual primeiro (depois as de gênero compatível),
  *      alternando as lojas para a lista não ficar concentrada numa só;
- *   2. lista anônima (AnonimizadorPecas) e prompt pelo provedor de IA ativo
- *      (mesmo provedor, modelo e parâmetros da precificação);
+ *   2. lista anônima, sem preço (AnonimizadorPecas), e prompt pelo provedor
+ *      de IA ativo (mesmo provedor, modelo e parâmetros da precificação); os
+ *      preços ficam no mapa do servidor;
  *   3. validação da resposta: descarta identificadores inexistentes e
  *      repetidos;
  *   4. faixa: p25, mediana e p75 dos preços escolhidos (PERCENTILE.INC, a

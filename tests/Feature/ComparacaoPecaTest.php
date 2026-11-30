@@ -183,13 +183,54 @@ class ComparacaoPecaTest extends TestCase
         $this->assertSame(20, $payload['maximo_escolhas']);
 
         foreach ($payload['candidatas'] as $candidata) {
-            $this->assertSame(['id', 'descricao', 'sub_categoria', 'preco'], array_keys($candidata));
+            $this->assertSame(['id', 'descricao', 'sub_categoria'], array_keys($candidata));
         }
 
         $json = json_encode($payload, JSON_UNESCAPED_UNICODE);
         $this->assertDoesNotMatchRegularExpression('/loja-\d+/', $json);
         $this->assertStringNotContainsString($this->produto->id, $json);
         $this->assertStringNotContainsString($this->loja->nome, $json);
+    }
+
+    /**
+     * Com o catálogo real: nenhum preço (das candidatas nem do lojista) e
+     * nenhum número com cara de preço vai para a IA; a faixa continua sendo
+     * calculada com os preços do mapa do servidor.
+     */
+    public function test_payload_real_nao_leva_preco_nem_numero_com_cara_de_preco(): void
+    {
+        $this->app->instance(CatalogoPecasRepository::class, new CatalogoPecasRepository());
+        $this->produto->update(['preco_venda_atual' => 187.35, 'custo_aquisicao' => 93.41]);
+
+        $this->consultar()->assertOk();
+
+        $payload = $this->chamadas[0];
+        $json = json_encode($payload, JSON_UNESCAPED_UNICODE);
+
+        $this->assertGreaterThan(5, count($payload['candidatas']));
+        $this->assertStringNotContainsString('preco', $json);
+        $this->assertStringNotContainsString('R$', $json);
+        $this->assertDoesNotMatchRegularExpression('/\d+[.,]\d{1,2}(?!\d)/', $json, 'Número decimal no payload.');
+        $this->assertStringNotContainsString('187', $json);
+        $this->assertStringNotContainsString('93', $json);
+
+        foreach ($payload['candidatas'] as $candidata) {
+            $this->assertSame(['id', 'descricao', 'sub_categoria'], array_keys($candidata));
+            $this->assertContainsOnly('string', $candidata);
+        }
+    }
+
+    public function test_faixa_e_lista_usam_o_preco_do_mapa_do_servidor(): void
+    {
+        $this->consultar()->assertOk();
+
+        $this->assertArrayNotHasKey('preco', $this->chamadas[0]['candidatas'][0]);
+        $resposta = $this->consultar()->assertOk();
+        $resposta->assertJsonPath('preco.mediana', 130);
+        $this->assertEquals([100, 110, 120, 130, 140, 150, 160], array_map(
+            fn ($p) => $p['preco'],
+            collect($resposta->json('pecas'))->sortBy('preco')->values()->all()
+        ));
     }
 
     // ─── validação da resposta da IA ─────────────────────────────────────
