@@ -4,6 +4,10 @@ namespace App\Providers;
 
 use App\Services\AnthropicService;
 use App\Services\CatalogoPecasRepository;
+use App\Services\ComparacaoPecaAnthropicService;
+use App\Services\ComparacaoPecaGeminiService;
+use App\Services\ComparacaoPecaIaInterface;
+use App\Services\ComparacaoPecaSimuladaService;
 use App\Services\GeminiService;
 use App\Services\OnboardingIaAnthropicService;
 use App\Services\OnboardingIaGeminiService;
@@ -32,6 +36,18 @@ class AppServiceProvider extends ServiceProvider
                 // Recusa rodar em production (ver o próprio serviço).
                 'simulado'  => $this->app->make(PrecificacaoIaSimuladaService::class),
                 default     => $this->app->make(GeminiService::class),
+            };
+        });
+
+        // Mesmo switch de provedor (IA_PROVIDER) para a comparação por peça,
+        // com o mesmo modelo e os mesmos parâmetros da precificação. Só é
+        // resolvido quando COMPARACAO_PECA_ENABLED está ligada e há
+        // candidatas suficientes (ver ComparacaoPecaService).
+        $this->app->bind(ComparacaoPecaIaInterface::class, function () {
+            return match (config('services.ia_provider')) {
+                'anthropic' => $this->app->make(ComparacaoPecaAnthropicService::class),
+                'simulado'  => $this->app->make(ComparacaoPecaSimuladaService::class),
+                default     => $this->app->make(ComparacaoPecaGeminiService::class),
             };
         });
 

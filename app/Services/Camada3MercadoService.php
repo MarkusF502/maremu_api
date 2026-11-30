@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Categoria;
 use App\Models\Loja;
+use App\Support\Estatistica;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -215,15 +216,7 @@ class Camada3MercadoService
      */
     private function percentil(array $ordenados, float $p): float
     {
-        $posicao = $p * (count($ordenados) - 1);
-        $inferior = (int) floor($posicao);
-        $fracao = $posicao - $inferior;
-
-        if ($fracao === 0.0) {
-            return $ordenados[$inferior];
-        }
-
-        return $ordenados[$inferior] + $fracao * ($ordenados[$inferior + 1] - $ordenados[$inferior]);
+        return Estatistica::percentil($ordenados, $p);
     }
 
     /**

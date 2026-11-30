@@ -44,6 +44,9 @@ Route::middleware(['auth:sanctum', EnsureLojaExists::class])->group(function () 
     // Camada 3: faixa de mercado de lojas semelhantes na mesma sub-categoria
     Route::get('/mercado/faixa', [MercadoController::class, 'faixa']);
 
+    // Comparação por peça: peças comparáveis de catálogos reais, escolhidas pela IA
+    Route::get('/mercado/pecas-comparaveis', [MercadoController::class, 'pecasComparaveis']);
+
     Route::get('/saidas/catalogo', [SaidaController::class, 'catalogo']);
     Route::get('/saidas', [SaidaController::class, 'index']);
     Route::post('/saidas', [SaidaController::class, 'store']);
