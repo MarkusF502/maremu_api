@@ -119,7 +119,7 @@ class OnboardingIaController extends Controller
             textoOriginal: $request->texto_descritivo,
             regimeTributario: $request->regime_tributario,
             termosVolumeVendasIa: $resultado['termos_volume_vendas'] ?? [],
-            termosMargemLucroIa: $resultado['termos_margem_lucro'] ?? [],
+            posicionamento: $resultado['estimativas']['posicionamento']['valor'] ?? 'medio',
         );
 
         $roteamento = $this->termosService->gerarPendencias($estado);
@@ -153,7 +153,7 @@ class OnboardingIaController extends Controller
         $estimativasResolvidas['custo_fixo_mensal'] = ['valor' => $custoFixoMensal, 'explicacao' => 'Calculado a partir dos itens que você descreveu.'];
         $estimativasResolvidas['faturamento_medio_mensal'] = ['valor' => $faturamentoMedioMensal, 'explicacao' => 'Calculado a partir dos itens que você descreveu.'];
         $estimativasResolvidas['volume_vendas_esperado'] = ['valor' => $volumeVendasEsperado, 'explicacao' => 'Calculado a partir dos itens que você descreveu.'];
-        $estimativasResolvidas['margem_lucro_desejada'] = ['valor' => $margemLucroDesejada, 'explicacao' => 'Calculado a partir dos itens que você descreveu.'];
+        $estimativasResolvidas['margem_lucro_desejada'] = ['valor' => $margemLucroDesejada, 'explicacao' => 'Lucro limpo sobre o preço de venda, informado por você.'];
 
         return response()->json([
             'sucesso'               => true,
@@ -162,6 +162,7 @@ class OnboardingIaController extends Controller
             'estimativas_resolvidas'=> $estimativasResolvidas,
             'estimativas'           => $estimativasResolvidas,
             'pendencias'            => $pendencias,
+            'dados_simulacao'       => $this->dadosSimulacao($estado, $dadosFactuais),
             // A IA pode sugerir canais que o texto não cita (alucinação);
             // só seguem para a tela os que têm menção no texto do lojista.
             'canais_sugeridos'      => $this->termosService->filtrarCanaisMencionados(
@@ -208,6 +209,7 @@ class OnboardingIaController extends Controller
                 'status'               => 'pendente',
                 'sessao_id'            => $log->id,
                 'pendencias_restantes' => $pendencias,
+                'dados_simulacao'      => $this->dadosSimulacao($estado, $log->dados_factuais),
             ]);
         }
 
@@ -215,7 +217,7 @@ class OnboardingIaController extends Controller
 
         $estimativasIa = $log->estimativas_ia ?? [];
         $estimativasIa['estimativas']['volume_vendas_esperado'] = ['valor' => $volumeVendasEsperado, 'explicacao' => 'Calculado a partir dos itens que você descreveu.'];
-        $estimativasIa['estimativas']['margem_lucro_desejada'] = ['valor' => $margemLucroDesejada, 'explicacao' => 'Calculado a partir dos itens que você descreveu.'];
+        $estimativasIa['estimativas']['margem_lucro_desejada'] = ['valor' => $margemLucroDesejada, 'explicacao' => 'Lucro limpo sobre o preço de venda, informado por você.'];
 
         $log->update([
             'termos_detalhados' => array_merge(
@@ -234,7 +236,34 @@ class OnboardingIaController extends Controller
             'volume_vendas_esperado'   => $volumeVendasEsperado,
             'margem_lucro_desejada'    => $margemLucroDesejada,
             'redirecionar_para'        => 'tela_2',
+            'dados_simulacao'          => $this->dadosSimulacao($estado, $log->dados_factuais),
         ]);
+    }
+
+    /** Somente valores resolvidos, com o mesmo clamp aplicado na conclusão. */
+    private function dadosSimulacao(array $estado, array $dadosFactuais): array
+    {
+        $roteamento = $this->termosService->gerarPendencias($estado);
+        [$custo, , $volume] = $this->calcularValoresFinais($estado);
+        $dados = [];
+        $checagemPendente = in_array('checagem_cruzada_custo_faturamento', array_column($roteamento['pendencias'], 'id'), true);
+
+        if ($roteamento['grupoAResolvido'] && ! $checagemPendente && $custo !== null) {
+            $dados['custo_fixo_mensal'] = $custo;
+        }
+        if (($estado['volume_vendas_esperado']['volume_vendas_direto']['status'] ?? null) === 'aceito' && $volume !== null) {
+            $dados['volume_vendas_esperado'] = $volume;
+        }
+        // A regra atual de alíquota depende apenas do regime já informado;
+        // não usamos faixa, faturamento ou qualquer custo provisório.
+        if (! empty($dadosFactuais['regime_tributario'])) {
+            $dados['aliquota_efetiva'] = $this->onboardingService->aliquotaPorRegime($dadosFactuais['regime_tributario']);
+        }
+        if (! empty($dadosFactuais['canais_marcados'])) {
+            $dados['taxa_canal'] = $this->onboardingService->taxaCanalConservadora($dadosFactuais['canais_marcados']);
+        }
+
+        return $dados;
     }
 
     /**
@@ -315,19 +344,13 @@ class OnboardingIaController extends Controller
             // Reaproveita o enum já existente (D4): 'estimado_pelo_sistema'
             // quando o lojista não mexeu no valor sugerido pela IA,
             // 'editado_pelo_lojista' quando ele alterou.
-            $origens[$campo] = ($valorIa !== null && $this->valoresIguais($valorIa, $valorFinal))
+            $origens[$campo] = ($campo !== 'margem_lucro_desejada' && $valorIa !== null && $this->valoresIguais($valorIa, $valorFinal))
                 ? 'estimado_pelo_sistema'
                 : 'editado_pelo_lojista';
         }
 
-        // Alíquota efetiva: 100% determinística, a partir de regime +
-        // faturamento confirmado — mesmo cálculo do OnboardingService atual.
-        $aliquotaEfetiva = $this->onboardingService->inferirDadosDaLoja(
-            faixaFaturamento: $this->faixaParaFaturamento($camposEstimados['faturamento_medio_mensal']),
-            posicionamento:   $camposEstimados['posicionamento'],
-            regime:           $request->regime_tributario,
-            canais:           $request->canais,
-        )['loja']['aliquota_efetiva'];
+        // Mesma premissa usada na simulação durante as pendências.
+        $aliquotaEfetiva = $this->onboardingService->aliquotaPorRegime($request->regime_tributario);
 
         $canaisDeterministicos = $this->onboardingService->inferirCanaisPublico($request->canais);
 
@@ -378,22 +401,5 @@ class OnboardingIaController extends Controller
         }
 
         return $a === $b;
-    }
-
-    /**
-     * Converte um faturamento confirmado em faixa, para reaproveitar a
-     * tabela ALIQUOTA_POR_REGIME já validada de OnboardingService — a
-     * alíquota depende só do regime nessa tabela, então a faixa escolhida
-     * aqui não altera o resultado; existe só para reusar a interface
-     * pública existente sem duplicar a tabela.
-     */
-    private function faixaParaFaturamento(float $faturamento): string
-    {
-        return match (true) {
-            $faturamento <= 10000 => 'ate_10k',
-            $faturamento <= 30000 => 'de_10k_a_30k',
-            $faturamento <= 80000 => 'de_30k_a_80k',
-            default                => 'acima_80k',
-        };
     }
 }

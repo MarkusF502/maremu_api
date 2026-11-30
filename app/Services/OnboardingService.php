@@ -73,13 +73,13 @@ class OnboardingService
     ];
 
     /**
-     * Margem de lucro desejada por posicionamento (como decimal).
-     * Referência: prática de mercado para varejo de moda no Brasil.
+     * Sugestão inicial de margem líquida por posicionamento (como decimal).
+     * Premissa sem fonte, a revisar; o lojista deve informar sua meta.
      *   popular  → margens mais apertadas, volume maior
      *   médio    → margem equilibrada
      *   premium  → margem alta, volume menor
      */
-    private const MARGEM_POR_POSICIONAMENTO = [
+    public const MARGEM_POR_POSICIONAMENTO = [
         'popular' => 0.25,  // 25%
         'medio'   => 0.35,  // 35%
         'premium' => 0.50,  // 50%
@@ -205,9 +205,16 @@ class OnboardingService
 
             // Regime e alíquota
             'regime_tributario'        => $regime,
-            'aliquota_efetiva'         => self::ALIQUOTA_POR_REGIME[$regime],
+            'aliquota_efetiva'         => $this->aliquotaPorRegime($regime),
             'aliquota_origem'          => 'estimado_pelo_sistema',
         ];
+    }
+
+    /** Premissa tributária determinística, compartilhada com a confirmação IA. */
+    public function aliquotaPorRegime(string $regime): float
+    {
+        return self::ALIQUOTA_POR_REGIME[$regime]
+            ?? throw new \InvalidArgumentException("Regime tributário inválido: {$regime}");
     }
 
     private function inferirCanais(array $canais): array
