@@ -5,11 +5,15 @@ namespace Database\Seeders;
 use App\Jobs\AgregarMetricasCategoria;
 use App\Models\Categoria;
 use App\Models\Loja;
+use App\Models\Produto;
 use App\Models\SubCategoria;
 use App\Models\User;
 use App\Services\Camada3MercadoService;
 use App\Services\OnboardingService;
+use App\Services\PrecificacaoIaSimuladaService;
+use App\Services\PrecificacaoPayloadService;
 use App\Services\PricingEngine;
+use App\Services\RecomendacaoCenarioDados;
 use App\Services\TaxonomiaService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
@@ -73,6 +77,25 @@ use RuntimeException;
  * Uma das lojas `medio` da faixa (M04) é especializada em roupa íntima: 4 das
  * 6 categorias dela são de lingerie ou complementares, o que deixa mais da
  * metade do catálogo nesse grupo sem tirá-la da amostra de Sutiãs.
+ *
+ * ─── RECOMENDAÇÃO DE CENÁRIO ──────────────────────────────────────────────
+ * A consulente ganha produtos montados à mão, sem sorteio, um para cada
+ * resultado da recomendação de cenário (RecomendacaoCenarioService): liquidação
+ * por dias sem venda, liquidação por razão de giro, venda ideal, alta demanda,
+ * sem estoque, dados insuficientes e um caso com referência de lojas
+ * semelhantes. Eles existem para DEMONSTRAR as regras na apresentação, NÃO são
+ * evidência de com que frequência cada caso acontece numa loja real. O resumo
+ * do seeder imprime a recomendação esperada e a obtida de cada um.
+ *
+ * O resto do catálogo da consulente fica coerente com a própria recomendação,
+ * para a listagem só mostrar selo nos casos: quem tem recomendação já está no
+ * cenário recomendado (rodada simulada em logs_sugestao_ia, ver
+ * alinharCenarioEmUso), e quem não tem fica sem por motivo legítimo. As sondas
+ * de piso são produtos novos, cadastrados no dia.
+ *
+ * Todo produto demo sem preço piso informado recebe o piso do PricingEngine,
+ * para poder passar por POST /precificacao/sugerir. O piso não entra nas
+ * métricas nem na camada 3.
  */
 class DemoSeeder extends Seeder
 {
@@ -216,6 +239,39 @@ class DemoSeeder extends Seeder
     /** @var array<int, array<string, mixed>> resultado das sondas de piso, para o resumo */
     private array $sondas = [];
 
+    /** @var array<int, array<string, mixed>> casos da recomendação de cenário, para o resumo */
+    private array $casosRecomendacao = [];
+
+    /** @var array<string, array{0: float, 1: float, 2: float, 3: int}> parâmetros do piso por loja */
+    private array $parametrosPiso = [];
+
+    /**
+     * Casos da recomendação de cenário, na categoria "Roupas íntimas" da
+     * consulente. Cadastro há 120 dias (90 dias observados), sem sorteio.
+     * [dias atrás, unidades] de cada venda; giro = 90 ÷ unidades.
+     *
+     * Os sete vendem nos 90 dias, então a categoria tem referência própria
+     * (≥ 5 produtos com venda). Giros: 10, 10, 5, 18, 10, 10 e 45; a mediana,
+     * que o job grava como giro da categoria, é 10 dias por peça.
+     */
+    private const CASOS_HISTORICO_PROPRIO = [
+        ['nome' => 'Calcinha básica', 'estoque' => 3, 'vendas' => [[1, 3], [20, 3], [50, 3]],
+            'esperado' => 'ideal', 'regra' => 'razão 1,0 (giro 10 ÷ 10)'],
+        ['nome' => 'Calcinha básica lisa', 'estoque' => 3, 'vendas' => [[2, 3], [25, 3], [55, 3]],
+            'esperado' => 'ideal', 'regra' => 'razão 1,0 (giro 10 ÷ 10)'],
+        ['nome' => 'Kit de calcinhas', 'estoque' => 4, 'vendas' => [[1, 6], [10, 6], [30, 6]],
+            'esperado' => 'alta_demanda', 'regra' => 'razão 0,5 (giro 5 ÷ 10)'],
+        ['nome' => 'Calcinha de renda', 'estoque' => 4, 'vendas' => [[3, 2], [30, 3]],
+            'esperado' => 'liquidacao', 'regra' => 'razão 1,8 (giro 18 ÷ 10)'],
+        // Pela razão (giro 10) seria venda ideal; parou de vender há 40 dias.
+        ['nome' => 'Calcinha estampada', 'estoque' => 4, 'vendas' => [[40, 3], [60, 3], [80, 3]],
+            'esperado' => 'liquidacao', 'regra' => '40 dias sem venda ≥ 2 × 10'],
+        ['nome' => 'Calcinha fio', 'estoque' => 0, 'vendas' => [[1, 3], [15, 3], [45, 3]],
+            'esperado' => 'sem_estoque', 'regra' => 'estoque zero'],
+        ['nome' => 'Calcinha cós alto', 'estoque' => 4, 'vendas' => [[2, 1], [8, 1]],
+            'esperado' => 'dados_insuficientes', 'regra' => '2 peças em 90 dias (< 3)'],
+    ];
+
     public function run(): void
     {
         $senha = $this->ambienteSeguro();
@@ -241,11 +297,19 @@ class DemoSeeder extends Seeder
         // A consulente não entra na própria amostra, então criar produtos nela
         // não move a faixa — a segunda passada só atualiza as métricas dela.
         $this->criarSondasDePiso($consulente);
+        // Também depende da camada 3 já calculada (caso de lojas semelhantes).
+        $this->criarCasosDeRecomendacao($consulente);
         $this->descarregarFilas();
 
         AgregarMetricasCategoria::dispatchSync();
 
+        // O resto do catálogo da consulente já está no cenário que a
+        // recomendação indica; o preço muda, então as métricas são refeitas.
+        $this->alinharCenarioEmUso($consulente);
+        AgregarMetricasCategoria::dispatchSync();
+
         $this->resumir($consulente);
+        $this->resumirRecomendacoes($consulente);
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -622,6 +686,10 @@ class DemoSeeder extends Seeder
                 preco: null,
                 custo: $custoBase,
                 precoPiso: $calculo['preco_piso'],
+                // Produto novo de fato: cadastrado hoje, sem venda. Assim a
+                // recomendação de cenário fica sem dados (motivo legítimo), em
+                // vez de ler um cadastro antigo como estoque parado.
+                cadastroDiasAtras: 0,
             );
 
             $this->sondas[] = $sonda + [
@@ -644,6 +712,189 @@ class DemoSeeder extends Seeder
         };
     }
 
+    /**
+     * Casos da recomendação de cenário na consulente (ver comentário da classe
+     * e CASOS_HISTORICO_PROPRIO). Sem sorteio: só usam números fixos e o
+     * patamar de preço da consulente, já sorteado antes.
+     *
+     * O caso de lojas semelhantes fica em Calças, onde a consulente tem 4
+     * produtos vendendo (< 5): sem referência própria, vale a mediana de giro
+     * da camada 3. A peça nunca vendeu e está cadastrada há mais que o dobro
+     * dessa mediana. Ela não vende, então não muda a contagem de produtos com
+     * venda de Calças.
+     */
+    private function criarCasosDeRecomendacao(Loja $consulente): void
+    {
+        $this->casosRecomendacao = [];
+        $margem = $this->premissas['margem_bruta'][$consulente->posicionamento];
+
+        $categoria = $this->criarCategoriaSemProdutos($consulente, self::ROUPAS_INTIMAS);
+        $preco = round($this->precoBase[self::ROUPAS_INTIMAS][$consulente->posicionamento]
+            * $this->premissas['fator_loja_pequena'] * $this->fatorPreco[$consulente->id], 2);
+        $custo = round($preco * (1 - $margem), 2);
+
+        foreach (self::CASOS_HISTORICO_PROPRIO as $caso) {
+            $produtoId = $this->registrarProduto($consulente, $categoria, $caso['nome'], $preco, $custo,
+                estoquePorTamanho: $caso['estoque'], cadastroDiasAtras: 120);
+
+            foreach ($caso['vendas'] as [$diasAtras, $unidades]) {
+                $this->registrarPedido($consulente, $produtoId, $preco, $custo, $unidades, $diasAtras);
+            }
+
+            $this->casosRecomendacao[] = $caso + [
+                'produto_id' => $produtoId,
+                'categoria' => $categoria->nome,
+                'origem' => 'historico_proprio',
+            ];
+        }
+
+        $calcas = $consulente->categorias()->where('sub_categoria_id', $this->subCategorias[self::CALCAS]->id)->sole();
+        $giroMercado = app(Camada3MercadoService::class)->faixaDeMercado($consulente, $calcas)['giro']['mediana'] ?? null;
+
+        if ($giroMercado === null) {
+            $this->casosRecomendacao[] = ['nome' => 'Calça de linho', 'categoria' => $calcas->nome, 'produto_id' => null,
+                'esperado' => '—', 'origem' => 'lojas_similares', 'regra' => 'camada 3 sem giro: caso não criado'];
+
+            return;
+        }
+
+        $dias = (int) ceil(2 * $giroMercado) + 5;
+        $precoCalca = round($this->precoBase[self::CALCAS][$consulente->posicionamento]
+            * $this->premissas['fator_loja_pequena'] * $this->fatorPreco[$consulente->id], 2);
+
+        $produtoId = $this->registrarProduto($consulente, $calcas, 'Calça de linho', $precoCalca,
+            round($precoCalca * (1 - $margem), 2), estoquePorTamanho: 2, cadastroDiasAtras: $dias);
+
+        $this->casosRecomendacao[] = [
+            'nome' => 'Calça de linho',
+            'categoria' => $calcas->nome,
+            'produto_id' => $produtoId,
+            'esperado' => 'liquidacao',
+            'origem' => 'lojas_similares',
+            'regra' => sprintf('nunca vendeu, %d dias ≥ 2 × %s (mediana da camada 3)', $dias, $this->moeda((float) $giroMercado)),
+        ];
+    }
+
+    /**
+     * Os produtos da consulente que NÃO são casos de demonstração ficam
+     * coerentes com a própria recomendação, para a listagem só mostrar selo
+     * nos casos: quem tem recomendação já está no cenário recomendado, como
+     * se o lojista tivesse precificado pelo modal. Cada um ganha uma rodada em
+     * logs_sugestao_ia do provedor simulado (payload real do
+     * PrecificacaoPayloadService, cenários com o preço do PricingEngine) com o
+     * cenário do tipo recomendado escolhido, e o preço e a origem do produto
+     * passam a ser os desse cenário. Não grava logs_recomendacao_cenario: a
+     * taxa de aceitação da demonstração começa vazia.
+     *
+     * Quem não tem recomendação (sem referência, sem dados, sem estoque) fica
+     * como está: o motivo já é legítimo e a listagem não mostra selo.
+     */
+    private function alinharCenarioEmUso(Loja $consulente): void
+    {
+        $casos = array_filter(array_column($this->casosRecomendacao, 'produto_id'));
+        $produtos = Produto::with(['loja.canaisAtivos', 'categoria', 'variantes'])
+            ->where('loja_id', $consulente->id)
+            ->whereNotIn('id', $casos)
+            ->orderBy('nome')
+            ->get();
+
+        $avaliacoes = app(RecomendacaoCenarioDados::class)->avaliar($consulente, $produtos);
+        $engine = app(PricingEngine::class);
+        $payloads = app(PrecificacaoPayloadService::class);
+        $this->pisoDoProduto($consulente, 1.0); // garante os parâmetros da loja no cache
+        [$aliquota, $taxaCanal, $custoFixo, $volume] = $this->parametrosPiso[$consulente->id];
+
+        foreach ($produtos as $produto) {
+            $recomendado = $avaliacoes[$produto->id]['cenario_recomendado'];
+            if ($recomendado === null) {
+                continue;
+            }
+
+            $cenarios = [];
+            foreach (PrecificacaoIaSimuladaService::MARGENS as $id => ['tipo' => $tipo, 'margem' => $margem]) {
+                $calculo = $engine->calcularPreco(
+                    custoAquisicao: (float) $produto->custo_aquisicao,
+                    freteEntradaUnitario: (float) $produto->frete_entrada_unitario,
+                    aliquotaEfetiva: $aliquota,
+                    taxaCanal: $taxaCanal,
+                    custoFixoMensal: $custoFixo,
+                    volumeVendasEsperado: $volume,
+                    margemLucroDesejada: $margem,
+                );
+                $cenarios[] = [
+                    'id' => $id,
+                    'tipo' => $tipo,
+                    'margem_lucro_percentual' => $margem,
+                    'explicacao' => '[simulado] Rodada gerada pelo DemoSeeder.',
+                    'margem_aplicada' => $margem,
+                    'preco_sugerido' => $calculo['preco_venda'],
+                    'preco_piso_referencia' => $calculo['preco_piso'],
+                ];
+            }
+
+            $escolhido = collect($cenarios)->firstWhere('tipo', $recomendado);
+
+            DB::table('logs_sugestao_ia')->insert([
+                'id' => (string) Str::uuid(),
+                'produto_id' => $produto->id,
+                'payload_enviado' => json_encode($payloads->montar($produto), JSON_UNESCAPED_UNICODE),
+                'provedor_ia' => 'simulado',
+                'cenarios_retornados' => json_encode($cenarios, JSON_UNESCAPED_UNICODE),
+                'cenario_escolhido' => $escolhido['id'],
+                'preco_final_escolhido' => $escolhido['preco_sugerido'],
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            DB::table('produtos')->where('id', $produto->id)->update([
+                'preco_venda_atual' => $escolhido['preco_sugerido'],
+                'preco_origem' => 'ia_'.$escolhido['id'],
+            ]);
+        }
+    }
+
+    /** Categoria da consulente sem o catálogo sorteado de criarCategoria(). */
+    private function criarCategoriaSemProdutos(Loja $loja, string $chave): Categoria
+    {
+        return Categoria::create([
+            'loja_id' => $loja->id,
+            'nome' => $this->rotuloDaSubCategoria($chave),
+            'sub_categoria_id' => $this->subCategorias[$chave]->id,
+        ]);
+    }
+
+    /**
+     * Preço piso do produto pelo PricingEngine, com os dados da loja e a maior
+     * taxa entre os canais ativos — a mesma conta de PrecificacaoController.
+     */
+    private function pisoDoProduto(Loja $loja, float $custo): ?float
+    {
+        if ($custo <= 0) {
+            return null;
+        }
+
+        $this->parametrosPiso[$loja->id] ??= [
+            (float) $loja->aliquota_efetiva,
+            (float) $loja->canaisAtivos()->max('taxa_percentual'),
+            (float) $loja->custo_fixo_mensal,
+            (int) $loja->volume_vendas_esperado,
+        ];
+        [$aliquota, $taxaCanal, $custoFixo, $volume] = $this->parametrosPiso[$loja->id];
+
+        if ($volume <= 0) {
+            return null;
+        }
+
+        return app(PricingEngine::class)->composicao(
+            custoAquisicao: $custo,
+            freteEntradaUnitario: 0.0,
+            aliquotaEfetiva: $aliquota,
+            taxaCanal: $taxaCanal,
+            custoFixoMensal: $custoFixo,
+            volumeVendasEsperado: $volume,
+        )['preco_piso'];
+    }
+
     /** Nome do tecido, para a sonda parecer produto e não fixture. */
     private function nomeDaSonda(string $zona): string
     {
@@ -654,10 +905,12 @@ class DemoSeeder extends Seeder
         };
     }
 
-    private function registrarProduto(Loja $loja, Categoria $categoria, string $nome, ?float $preco, float $custo, ?int $estoquePorTamanho = null, ?float $precoPiso = null): string
+    private function registrarProduto(Loja $loja, Categoria $categoria, string $nome, ?float $preco, float $custo, ?int $estoquePorTamanho = null, ?float $precoPiso = null, ?int $cadastroDiasAtras = null): string
     {
         $id = (string) Str::uuid();
-        $cadastro = now()->subDays($this->entre(...$this->premissas['idade_cadastro_dias']));
+        $cadastro = now()->subDays($cadastroDiasAtras ?? $this->entre(...$this->premissas['idade_cadastro_dias']));
+        // Sem piso informado, o mesmo piso que o cadastro pela API gravaria.
+        $precoPiso ??= $this->pisoDoProduto($loja, $custo);
 
         $this->filaProdutos[] = [
             'id' => $id,
@@ -874,5 +1127,60 @@ class DemoSeeder extends Seeder
     private function moeda(float $valor): string
     {
         return number_format($valor, 2, ',', '.');
+    }
+
+    /**
+     * Recomendação esperada e obtida de cada caso de demonstração. Os casos
+     * demonstram as regras; não medem frequência.
+     */
+    private function resumirRecomendacoes(Loja $consulente): void
+    {
+        if ($this->command === null) {
+            return;
+        }
+
+        $ids = array_filter(array_column($this->casosRecomendacao, 'produto_id'));
+        $produtos = Produto::with(['categoria', 'variantes'])->whereIn('id', $ids)->get();
+        $avaliacoes = app(RecomendacaoCenarioDados::class)->avaliar($consulente, $produtos);
+
+        $linhas = [];
+        foreach ($this->casosRecomendacao as $caso) {
+            $avaliacao = $avaliacoes[$caso['produto_id']] ?? null;
+            $obtido = $avaliacao === null ? '—' : ($avaliacao['cenario_recomendado'] ?? $avaliacao['motivo_indisponivel']);
+            $origem = $avaliacao['origem_recomendacao'] ?? '—';
+
+            $linhas[] = [
+                $caso['nome'],
+                $caso['categoria'],
+                $caso['regra'],
+                $caso['esperado'].' · '.$caso['origem'],
+                $obtido.' · '.$origem,
+                $obtido === $caso['esperado'] && ($avaliacao === null || ! $avaliacao['disponivel'] || $origem === $caso['origem']) ? 'ok' : 'DIVERGE',
+            ];
+        }
+
+        $this->command->info('Recomendação de cenário (casos de demonstração das regras, não de frequência):');
+        $this->command->table(['produto', 'categoria', 'sinal', 'esperado', 'obtido', ''], $linhas);
+
+        // Resto do catálogo: nenhum deve mostrar selo na listagem.
+        $demais = Produto::with(['categoria', 'variantes'])
+            ->where('loja_id', $consulente->id)->whereNotIn('id', $ids)->get();
+        $resumo = app(RecomendacaoCenarioDados::class)->resumoParaListagem($consulente, $demais);
+        $avaliacoesDemais = app(RecomendacaoCenarioDados::class)->avaliar($consulente, $demais);
+
+        $contagem = [];
+        foreach ($demais as $produto) {
+            $item = $resumo[$produto->id];
+            $chave = match (true) {
+                $item === null => 'sem recomendação · '.$avaliacoesDemais[$produto->id]['motivo_indisponivel'],
+                $item['difere_do_atual'] => 'DIVERGE · mostraria selo',
+                default => 'no cenário recomendado',
+            };
+            $contagem[$chave] = ($contagem[$chave] ?? 0) + 1;
+        }
+        ksort($contagem);
+
+        $this->command->line('Demais produtos da '.self::NOME_CONSULENTE.' (sem selo na listagem):');
+        $this->command->table(['situação', 'produtos'], array_map(null, array_keys($contagem), array_values($contagem)));
     }
 }

@@ -7,7 +7,6 @@ use App\Models\LogsSugestaoIa;
 use App\Models\Loja;
 use App\Models\Produto;
 use App\Models\User;
-use App\Services\PrecificacaoIaInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -18,13 +17,6 @@ use Tests\TestCase;
 class PrecificacaoControllerTest extends TestCase
 {
     use RefreshDatabase;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        $this->mock(PrecificacaoIaInterface::class);
-    }
 
     private function autenticarComLojaEProduto(array $atributosProduto = []): array
     {
@@ -119,34 +111,14 @@ class PrecificacaoControllerTest extends TestCase
         $response->assertStatus(404);
     }
 
-    /**
-     * Substitui o provedor de IA por um dublê, para que o teste não dependa
-     * de chave de API nem de rede (o provedor real é exercitado nos testes
-     * manuais e nos testes de variância).
-     */
-    private function fingirIa(): void
-    {
-        $this->mock(PrecificacaoIaInterface::class, function ($mock) {
-            $mock->shouldReceive('identificador')->andReturn('fake');
-            $mock->shouldReceive('sugerirCenarios')->once()->andReturn([
-                'cenarios' => [
-                    ['id' => 'cenario_1', 'tipo' => 'conservador', 'margem_lucro_percentual' => 0.15, 'explicacao' => 'a'],
-                    ['id' => 'cenario_2', 'tipo' => 'equilibrado', 'margem_lucro_percentual' => 0.35, 'explicacao' => 'b'],
-                    ['id' => 'cenario_3', 'tipo' => 'agressivo', 'margem_lucro_percentual' => 0.50, 'explicacao' => 'c'],
-                ],
-            ]);
-        });
-    }
-
     public function test_monta_payload_e_cria_log_quando_preco_piso_existe(): void
     {
-        $this->fingirIa();
         [$user, $loja, $produto] = $this->autenticarComLojaEProduto();
 
-        // O cálculo dos preços usa a taxa do canal ativo da loja.
+        // Sem canal ativo não há taxa para calcular o preço dos cenários.
         $loja->canais()->create([
             'canal' => 'loja_fisica',
-            'taxa_percentual' => 0.030,
+            'taxa_percentual' => 0.03,
             'taxa_origem' => 'estimado_pelo_sistema',
             'ativo' => true,
         ]);
@@ -154,36 +126,38 @@ class PrecificacaoControllerTest extends TestCase
         $response = $this->actingAs($user)
             ->postJson("/api/precificacao/sugerir/{$produto->id}");
 
+        // Formato atual (desde ad8d2c2): o payload vai para a IA e para o
+        // log; a resposta traz os cenários já com preço.
         $response->assertOk()
             ->assertJsonStructure([
                 'log_id',
-                'cenarios' => [['id', 'preco_sugerido']],
+                'cenarios' => [['id', 'tipo', 'margem_lucro_percentual', 'explicacao', 'preco_sugerido', 'preco_piso_referencia']],
                 'composicao' => ['preco_piso', 'custo_base', 'custo_fixo_unitario', 'percentual_variavel'],
-            ]);
+            ])
+            ->assertJsonCount(3, 'cenarios');
+        $this->assertArrayHasKey('recomendacao', $response->json());
 
-        // O log guarda o payload das camadas antes da chamada à IA e os
-        // cenários com o preço calculado pelo PricingEngine depois dela.
-        $log = LogsSugestaoIa::find($response->json('log_id'));
-        $this->assertNotNull($log);
+        $log = LogsSugestaoIa::findOrFail($response->json('log_id'));
         $this->assertSame($produto->id, $log->produto_id);
-        $this->assertSame('fake', $log->provedor_ia);
-        $this->assertArrayHasKey('camada_1', $log->payload_enviado);
-        $this->assertArrayHasKey('camada_2', $log->payload_enviado);
-        $this->assertCount(3, $log->cenarios_retornados);
+        foreach (['camada_1' => ['preco_piso', 'custo_base', 'custo_origem'], 'camada_2' => ['loja', 'canais', 'produto']] as $camada => $chaves) {
+            foreach ($chaves as $chave) {
+                $this->assertArrayHasKey($chave, $log->payload_enviado[$camada], "{$camada}.{$chave}");
+            }
+        }
+        $this->assertSame($produto->id, $log->payload_enviado['meta']['produto_id']);
+        $this->assertSame($loja->id, $log->payload_enviado['meta']['loja_id']);
+        $this->assertArrayHasKey('categoria_id', $log->payload_enviado['meta']);
+        $this->assertArrayHasKey('gerado_em', $log->payload_enviado['meta']);
     }
 
     public function test_confirmar_atualiza_preco_e_origem_do_produto(): void
     {
         [$user, $loja, $produto] = $this->autenticarComLojaEProduto();
 
-        // O controller só aceita o preço que corresponde a um cenário
-        // efetivamente devolvido na sugestão, então o log traz os cenários.
         $log = LogsSugestaoIa::create([
             'produto_id' => $produto->id,
             'payload_enviado' => ['fake' => true],
-            'cenarios_retornados' => [
-                ['id' => 'cenario_2', 'preco_sugerido' => 79.90],
-            ],
+            'cenarios_retornados' => $this->cenariosDaRodada(),
         ]);
 
         $response = $this->actingAs($user)->postJson('/api/precificacao/confirmar', [
@@ -212,29 +186,35 @@ class PrecificacaoControllerTest extends TestCase
         ]);
     }
 
-    public function test_confirmar_rejeita_preco_diferente_do_cenario_sugerido(): void
+    public function test_confirmar_recusa_preco_que_nao_confere_com_o_cenario_do_log(): void
     {
-        [$user, $loja, $produto] = $this->autenticarComLojaEProduto();
+        [$user, $loja, $produto] = $this->autenticarComLojaEProduto(['preco_venda_atual' => 70.00]);
 
         $log = LogsSugestaoIa::create([
             'produto_id' => $produto->id,
             'payload_enviado' => ['fake' => true],
-            'cenarios_retornados' => [
-                ['id' => 'cenario_2', 'preco_sugerido' => 79.90],
-            ],
+            'cenarios_retornados' => $this->cenariosDaRodada(),
         ]);
 
-        $response = $this->actingAs($user)->postJson('/api/precificacao/confirmar', [
+        $this->actingAs($user)->postJson('/api/precificacao/confirmar', [
             'log_id' => $log->id,
             'cenario_escolhido' => 'cenario_2',
-            'preco_final' => 50.00,
-        ]);
+            'preco_final' => 85.00,
+        ])->assertStatus(422);
 
-        $response->assertStatus(422);
-        $this->assertDatabaseMissing('produtos', [
-            'id' => $produto->id,
-            'preco_venda_atual' => 50.00,
-        ]);
+        // Nada é gravado: nem a escolha no log, nem o preço no produto.
+        $this->assertDatabaseHas('logs_sugestao_ia', ['id' => $log->id, 'cenario_escolhido' => null]);
+        $this->assertDatabaseHas('produtos', ['id' => $produto->id, 'preco_venda_atual' => 70.00, 'preco_origem' => null]);
+    }
+
+    /** Cenários de uma rodada da IA já com preço, como o sugerir grava. */
+    private function cenariosDaRodada(): array
+    {
+        return [
+            ['id' => 'cenario_1', 'tipo' => 'liquidacao', 'margem_lucro_percentual' => 0.10, 'explicacao' => 'a', 'preco_sugerido' => 64.90],
+            ['id' => 'cenario_2', 'tipo' => 'ideal', 'margem_lucro_percentual' => 0.20, 'explicacao' => 'b', 'preco_sugerido' => 79.90],
+            ['id' => 'cenario_3', 'tipo' => 'alta_demanda', 'margem_lucro_percentual' => 0.30, 'explicacao' => 'c', 'preco_sugerido' => 99.90],
+        ];
     }
 
 
