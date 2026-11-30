@@ -224,7 +224,8 @@ class CatalogoMapeadoSeederTest extends TestCase
         $catalogos = CatalogoMapeadoSeeder::lerCatalogos();
         $margem = (require database_path('data/demo/premissas.php'))['margem_bruta'];
 
-        $this->assertSame(count($catalogos), $this->lojasDoCatalogo()->count());
+        // Uma por JSON, mais a Loja Demo Catálogo.
+        $this->assertSame(count($catalogos) + 1, $this->lojasDoCatalogo()->count());
 
         foreach ($catalogos as $catalogo) {
             $loja = $this->lojasDoCatalogo()->where('nome', $catalogo['nome_ficticio'])->sole();
@@ -435,6 +436,143 @@ class CatalogoMapeadoSeederTest extends TestCase
                 $this->assertSame('amostra_insuficiente', $vista['motivo']);
             }
         }
+    }
+
+    // ─── Loja Demo Catálogo ──────────────────────────────────────────────
+
+    /**
+     * Com os dois seeders no banco, a consulente vê faixa nas cinco
+     * sub-categorias premium, só com lojas premium do catálogo mapeado.
+     */
+    public function test_loja_demo_catalogo_ve_faixa_nas_cinco_sub_categorias_premium(): void
+    {
+        $this->seed(\Database\Seeders\DemoSeeder::class);
+        $this->seed(CatalogoMapeadoSeeder::class);
+
+        $consulente = CatalogoMapeadoSeeder::lojaConsulente();
+        \Laravel\Sanctum\Sanctum::actingAs($consulente->user);
+
+        $categorias = $consulente->categorias()->with('subCategoria.categoriaPai')->get();
+        $this->assertEqualsCanonicalizing(
+            array_keys(CatalogoMapeadoSeeder::PRODUTOS_CONSULENTE),
+            $categorias->map(fn (Categoria $c) => $c->subCategoria->categoriaPai->nome.'|'.$c->subCategoria->nome)->all(),
+        );
+
+        foreach ($categorias as $categoria) {
+            $rotulo = $categoria->subCategoria->categoriaPai->nome.' › '.$categoria->subCategoria->nome;
+            $resposta = $this->getJson("/api/mercado/faixa?categoria_id={$categoria->id}")
+                ->assertOk()
+                ->assertJsonPath('disponivel', true)
+                ->assertJsonPath('origem_amostra', 'catalogo_mapeado')
+                ->assertJsonPath('filtros_aplicados', ['posicionamento']);
+
+            $n = $resposta->json('n_lojas');
+            $this->assertGreaterThanOrEqual(7, $n, $rotulo);
+            $this->assertLessThanOrEqual(9, $n, $rotulo);
+
+            // A amostra são exatamente as outras lojas premium do catálogo que vendem a sub-categoria.
+            $this->assertSame(
+                $this->lojasDoCatalogo()
+                    ->where('posicionamento', 'premium')
+                    ->where('lojas.id', '!=', $consulente->id)
+                    ->whereHas('categorias', fn ($q) => $q->where('sub_categoria_id', $categoria->sub_categoria_id))
+                    ->count(),
+                $n,
+                $rotulo,
+            );
+
+            // Um produto abaixo do p25, um dentro da faixa e um acima do p75.
+            $precos = Produto::where('categoria_id', $categoria->id)->pluck('preco_venda_atual')->map(fn ($p) => (float) $p);
+            $this->assertCount(3, $precos, $rotulo);
+            $this->assertCount(1, $precos->filter(fn ($p) => $p < $resposta->json('preco.p25')), $rotulo);
+            $this->assertCount(1, $precos->filter(fn ($p) => $p >= $resposta->json('preco.p25') && $p <= $resposta->json('preco.p75')), $rotulo);
+            $this->assertCount(1, $precos->filter(fn ($p) => $p > $resposta->json('preco.p75')), $rotulo);
+        }
+    }
+
+    public function test_loja_demo_catalogo_tem_o_cadastro_da_apresentacao(): void
+    {
+        $_SERVER['DEMO_PASSWORD'] = 'senha-da-banca-123';
+
+        try {
+            $this->seed(CatalogoMapeadoSeeder::class);
+        } finally {
+            unset($_SERVER['DEMO_PASSWORD']);
+        }
+
+        $loja = CatalogoMapeadoSeeder::lojaConsulente();
+
+        $this->assertNotNull($loja);
+        $this->assertSame(CatalogoMapeadoSeeder::NOME_CONSULENTE, $loja->nome);
+        $this->assertSame(CatalogoMapeadoSeeder::EMAIL_CONSULENTE, $loja->user->email);
+        $this->assertSame('catalogo_mapeado', $loja->origem_dados);
+        $this->assertTrue($loja->is_demo);
+        $this->assertFalse($loja->entra_na_amostra);
+        $this->assertSame('premium', $loja->posicionamento);
+        $this->assertSame('de_10k_a_30k', app(OnboardingService::class)->faixaDoFaturamento((float) $loja->faturamento_medio_mensal));
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('senha-da-banca-123', $loja->user->password));
+        $this->assertGreaterThanOrEqual(2, $loja->canaisAtivos()->count());
+
+        $produtos = Produto::where('loja_id', $loja->id)->get();
+        $this->assertCount(15, $produtos);
+        foreach ($produtos as $produto) {
+            $this->assertSame('ativo', $produto->status);
+            $this->assertGreaterThan(0, (float) $produto->custo_aquisicao);
+            $this->assertGreaterThan(0, (float) $produto->preco_piso, $produto->nome);
+            $this->assertGreaterThan(0, (int) DB::table('variantes_produto')->where('produto_id', $produto->id)->sum('quantidade_estoque'));
+        }
+        // Sem venda: os dados dela são só de demonstração.
+        $this->assertSame(0, DB::table('pedidos')->where('loja_id', $loja->id)->count());
+
+        // Entra pelo login como qualquer lojista.
+        $this->postJson('/api/auth/login', ['email' => CatalogoMapeadoSeeder::EMAIL_CONSULENTE, 'password' => 'senha-da-banca-123'])
+            ->assertOk();
+    }
+
+    public function test_sugestao_de_preco_funciona_para_os_produtos_da_loja_demo_catalogo(): void
+    {
+        $this->seed(CatalogoMapeadoSeeder::class);
+        $loja = CatalogoMapeadoSeeder::lojaConsulente();
+        \Laravel\Sanctum\Sanctum::actingAs($loja->user);
+
+        foreach ($loja->categorias as $categoria) {
+            $produto = Produto::where('categoria_id', $categoria->id)->orderBy('sku')->first();
+
+            $this->postJson("/api/precificacao/sugerir/{$produto->id}")->assertOk();
+        }
+    }
+
+    /**
+     * Os produtos dela têm métrica (o job agrega a loja como qualquer outra),
+     * mas a faixa de nenhuma loja muda por causa dela. A prova: marcada para
+     * entrar na amostra, ela mudaria as faixas das premium do catálogo.
+     */
+    public function test_loja_demo_catalogo_nao_entra_na_amostra_de_nenhuma_loja(): void
+    {
+        $this->seed(CatalogoMapeadoSeeder::class);
+        $consulente = CatalogoMapeadoSeeder::lojaConsulente();
+        $mercado = app(Camada3MercadoService::class);
+
+        $this->assertTrue(DB::table('metricas_categoria_loja')->where('loja_id', $consulente->id)->whereNotNull('preco_mediano')->exists());
+
+        $vistas = function () use ($consulente, $mercado): array {
+            $vistas = [];
+            foreach (Loja::where('id', '!=', $consulente->id)->with('categorias')->orderBy('nome')->get() as $loja) {
+                foreach ($loja->categorias->sortBy('nome') as $categoria) {
+                    $vistas[$loja->nome.'|'.$categoria->nome] = $mercado->faixaDeMercado($loja, $categoria);
+                }
+            }
+
+            return $vistas;
+        };
+
+        $antes = $vistas();
+
+        DB::table('lojas')->where('id', $consulente->id)->update(['entra_na_amostra' => true]);
+        $this->assertNotEquals($antes, $vistas());
+
+        DB::table('lojas')->where('id', $consulente->id)->update(['entra_na_amostra' => false]);
+        $this->assertSame($antes, $vistas());
     }
 
     // ─── trava de ambiente ───────────────────────────────────────────────

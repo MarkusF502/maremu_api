@@ -18,7 +18,7 @@ final class ReferenciaDaSimulacao
     public const ARQUIVO = 'data/catalogos_mapeados/simulacao-camada3.json';
 
     /** O que entra na comparação da camada 3. O giro fica de fora: ele muda com a data das vendas. */
-    private const CAMPOS_CAMADA3 = ['vende', 'disponivel', 'motivo', 'n_lojas', 'filtros', 'preco', 'margem'];
+    private const CAMPOS_CAMADA3 = ['vende', 'disponivel', 'motivo', 'n_lojas', 'origem_amostra', 'filtros', 'preco', 'margem'];
 
     /**
      * Arquivos cujo conteúdo define o resultado da simulação. Se algum mudar,
@@ -98,20 +98,22 @@ final class ReferenciaDaSimulacao
         $esperado = $referencia[$lado];
         $diferencas = [];
 
-        foreach (['mundo_demo', 'catalogo', 'consulente'] as $secao) {
+        foreach (['mundo_demo', 'catalogo', 'consulente', 'consulente_catalogo'] as $secao) {
             self::diferencasEntre($secao, $esperado[$secao] ?? null, $retrato[$secao] ?? null, $diferencas);
         }
 
-        $chaves = array_unique(array_merge(array_keys($esperado['camada3'] ?? []), array_keys($retrato['camada3'] ?? [])));
-        sort($chaves);
-        foreach ($chaves as $chave) {
-            $filtrar = fn (?array $linha) => $linha === null ? null : array_intersect_key($linha, array_flip(self::CAMPOS_CAMADA3));
-            self::diferencasEntre(
-                'camada3.'.str_replace('|', ' › ', $chave),
-                $filtrar($esperado['camada3'][$chave] ?? null),
-                $filtrar($retrato['camada3'][$chave] ?? null),
-                $diferencas,
-            );
+        $filtrar = fn (?array $linha) => $linha === null ? null : array_intersect_key($linha, array_flip(self::CAMPOS_CAMADA3));
+        foreach (['camada3', 'camada3_catalogo'] as $secao) {
+            $chaves = array_unique(array_merge(array_keys($esperado[$secao] ?? []), array_keys($retrato[$secao] ?? [])));
+            sort($chaves);
+            foreach ($chaves as $chave) {
+                self::diferencasEntre(
+                    $secao.'.'.str_replace('|', ' › ', $chave),
+                    $filtrar($esperado[$secao][$chave] ?? null),
+                    $filtrar($retrato[$secao][$chave] ?? null),
+                    $diferencas,
+                );
+            }
         }
 
         return ['lado' => $lado, 'diferencas' => $diferencas];

@@ -21,7 +21,8 @@ use Illuminate\Support\Str;
  * O mesmo retrato é tirado na produção (catalogo:verificar-producao) e no
  * banco descartável da simulação (catalogo:simular-camada3). Por isso ele não
  * traz nada que dependa da data em que o seeder rodou nem de id gerado: só
- * contagens, somas e a camada 3 vista da Loja Demo Apresentação. Nunca traz
+ * contagens, somas e a camada 3 vista da Loja Demo Apresentação (DemoSeeder) e
+ * da Loja Demo Catálogo (CatalogoMapeadoSeeder). Nunca traz
  * nome, e-mail ou valor de uma loja real: delas só sai a contagem.
  */
 final class RetratoDoMundoDemo
@@ -102,6 +103,8 @@ final class RetratoDoMundoDemo
             'reais' => $this->impressaoDigital(null),
             'consulente' => $this->consulente(),
             'camada3' => $this->camada3(),
+            'consulente_catalogo' => $this->resumoDaConsulente(CatalogoMapeadoSeeder::lojaConsulente()),
+            'camada3_catalogo' => $this->camada3(CatalogoMapeadoSeeder::lojaConsulente()),
             'metricas' => $this->metricas(),
             'taxonomia' => $this->taxonomiaPendente(),
         ];
@@ -240,14 +243,20 @@ final class RetratoDoMundoDemo
     /** @return array<string, mixed>|null */
     private function consulente(): ?array
     {
-        $loja = $this->lojaConsulente();
+        return $this->resumoDaConsulente($this->lojaConsulente());
+    }
 
+    /** @return array<string, mixed>|null */
+    private function resumoDaConsulente(?Loja $loja): ?array
+    {
         if ($loja === null) {
             return null;
         }
 
         return [
             'posicionamento' => $loja->posicionamento,
+            'origem_dados' => $loja->origem_dados,
+            'entra_na_amostra' => (bool) $loja->entra_na_amostra,
             'faixa_faturamento' => $this->onboarding->faixaDoFaturamento((float) $loja->faturamento_medio_mensal),
             'categorias' => $loja->categorias()->count(),
             'produtos' => $loja->produtos()->count(),
@@ -284,15 +293,16 @@ final class RetratoDoMundoDemo
     }
 
     /**
-     * Faixa de mercado que a Loja Demo Apresentação vê hoje, por sub-categoria.
-     * Para a sub-categoria que ela não vende, a consulta usa uma categoria não
-     * gravada (como o resumo do CatalogoMapeadoSeeder): é a faixa que ela veria.
+     * Faixa de mercado que uma consulente vê hoje, por sub-categoria; sem
+     * argumento, a Loja Demo Apresentação. Para a sub-categoria que ela não
+     * vende, a consulta usa uma categoria não gravada (como o resumo do
+     * CatalogoMapeadoSeeder): é a faixa que ela veria.
      *
      * @return array<string, array<string, mixed>>
      */
-    public function camada3(): array
+    public function camada3(?Loja $consulente = null): array
     {
-        $consulente = $this->lojaConsulente();
+        $consulente = func_num_args() === 0 ? $this->lojaConsulente() : $consulente;
 
         if ($consulente === null) {
             return [];
@@ -322,6 +332,7 @@ final class RetratoDoMundoDemo
                     'vende' => $categoria->exists,
                     'disponivel' => true,
                     'n_lojas' => $faixa['n_lojas'],
+                    'origem_amostra' => $faixa['origem_amostra'],
                     'filtros' => $faixa['filtros_aplicados'],
                     'preco' => $faixa['preco'],
                     'margem' => $faixa['margem'],

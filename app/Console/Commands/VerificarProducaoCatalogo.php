@@ -172,6 +172,20 @@ class VerificarProducaoCatalogo extends Command
             $this->table(['sub-categoria', 'ela vende', 'amostra', 'preço p25 / mediana / p75', 'filtros'], self::linhasDaCamada3($retrato['camada3']));
         }
 
+        $this->secao('7b. Camada 3 da Loja Demo Catálogo, hoje');
+        if ($retrato['consulente_catalogo'] === null) {
+            $this->line('Loja Demo Catálogo não existe neste banco (o CatalogoMapeadoSeeder a cria).');
+        } else {
+            $c = $retrato['consulente_catalogo'];
+            $this->line("Origem {$c['origem_dados']}, ".($c['entra_na_amostra'] ? 'ENTRA' : 'fora').' da amostra das outras lojas, '
+                ."posicionamento {$c['posicionamento']}, faixa {$c['faixa_faturamento']}, {$c['categorias']} categorias, {$c['produtos']} produtos.");
+            if ($c['entra_na_amostra']) {
+                $this->bloqueios[] = 'a Loja Demo Catálogo está com entra_na_amostra = true: os dados dela entrariam na faixa das lojas do catálogo';
+            }
+            $this->table(['sub-categoria', 'ela vende', 'amostra', 'preço p25 / mediana / p75', 'filtros'],
+                self::linhasDaCamada3(array_filter($retrato['camada3_catalogo'], fn (array $l) => $l['vende'])));
+        }
+
         $this->compararComSimulacao($retrato);
 
         if ($this->option('linhas') || $this->option('linhas-de') || $this->option('desde')) {

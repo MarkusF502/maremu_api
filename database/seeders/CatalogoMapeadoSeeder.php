@@ -9,6 +9,7 @@ use App\Models\SubCategoria;
 use App\Models\User;
 use App\Services\Camada3MercadoService;
 use App\Services\OnboardingService;
+use App\Services\PricingEngine;
 use App\Services\TaxonomiaService;
 use App\Support\CatalogoMapeado\LojasDoCatalogo;
 use Illuminate\Database\Seeder;
@@ -54,6 +55,17 @@ use RuntimeException;
  * Como o DemoSeeder, a única coisa que faz fora das próprias lojas é rodar o job
  * AgregarMetricasCategoria, que só grava métricas derivadas.
  *
+ * ─── LOJA DEMO CATÁLOGO ───────────────────────────────────────────────────
+ * Além das lojas dos JSON, o seeder cria a consulente da apresentação, "Loja
+ * Demo Catálogo" (EMAIL_CONSULENTE): `catalogo_mapeado`, premium, faixa
+ * de_10k_a_30k, com canais ativos e alguns produtos com estoque nas cinco
+ * sub-categorias em que o patamar premium do catálogo tem de 7 a 9 lojas
+ * (PRODUTOS_CONSULENTE). Ela vê a camada 3 das lojas do catálogo, mas tem
+ * `entra_na_amostra = false`: os dados dela são de demonstração e não entram
+ * na faixa de ninguém. Os produtos têm preço piso, para passar pela sugestão
+ * de preço, e não têm venda. É criada depois das lojas dos JSON, sem usar o
+ * sorteio: o estoque e as vendas delas não mudam por causa dela.
+ *
  * O DemoSeeder também só apaga as lojas do próprio domínio (`@maremu.demo`):
  * os dois podem rodar em qualquer ordem sem desfazer o cadastro um do outro
  * (DemoSeederTest cobre os dois sentidos). Na camada 3 eles também não se
@@ -84,6 +96,58 @@ class CatalogoMapeadoSeeder extends Seeder
      * faixa foi coletada das lojas reais (ver o cabeçalho).
      */
     public const ORIGENS_DA_FAIXA = ['premissa'];
+
+    /** Consulente da apresentação: vê a camada 3 do catálogo e não entra em amostra nenhuma. */
+    public const EMAIL_CONSULENTE = 'apresentacao@'.self::DOMINIO;
+
+    public const NOME_CONSULENTE = 'Loja Demo Catálogo';
+
+    private const POSICIONAMENTO_CONSULENTE = 'premium';
+
+    private const FAIXA_CONSULENTE = 'de_10k_a_30k';
+
+    private const CANAIS_CONSULENTE = ['loja_fisica', 'instagram_whatsapp'];
+
+    /** Estoque fixo por tamanho de cada produto da consulente (P, M, G). */
+    private const ESTOQUE_CONSULENTE = ['P' => 3, 'M' => 5, 'G' => 2];
+
+    /**
+     * Produtos da consulente, por sub-categoria ("Pai|Sub"): [nome, preço de
+     * venda atual]. O custo segue a regra das lojas do catálogo: preço × (1 −
+     * margem bruta premium). Preços de demonstração, não coletados. Em cada
+     * sub-categoria há um abaixo do p25, um entre o p25 e o p75 e um acima do
+     * p75 da faixa que ela vê, para a apresentação mostrar as três situações
+     * (CatalogoMapeadoSeederTest confere).
+     *
+     * @var array<string, array<int, array{0: string, 1: float}>>
+     */
+    public const PRODUTOS_CONSULENTE = [
+        'Camisetas e tops|Geral' => [
+            ['Camiseta de algodão pima', 139.90],
+            ['Blusa de viscose com botões', 259.90],
+            ['Regata de linho', 419.90],
+        ],
+        'Calças|Geral' => [
+            ['Calça jeans reta', 289.90],
+            ['Calça de alfaiataria', 459.90],
+            ['Calça pantalona de linho', 629.90],
+        ],
+        'Vestidos|Geral' => [
+            ['Vestido curto de malha', 259.90],
+            ['Vestido midi de viscose', 449.90],
+            ['Vestido chemise de linho', 759.90],
+        ],
+        'Shorts|Geral' => [
+            ['Short jeans de cintura alta', 149.90],
+            ['Short de linho com cordão', 259.90],
+            ['Short de alfaiataria com pregas', 459.90],
+        ],
+        'Casacos|Casacos e jaquetas' => [
+            ['Casaco de tricô', 389.90],
+            ['Jaqueta de sarja', 489.90],
+            ['Blazer de alfaiataria', 699.90],
+        ],
+    ];
 
     /** Estoque por peça: uma variante de tamanho único. */
     private const ESTOQUE_POR_PECA = [1, 10];
@@ -135,6 +199,7 @@ class CatalogoMapeadoSeeder extends Seeder
         foreach ($catalogos as $catalogo) {
             $this->criarLoja($catalogo, $senha);
         }
+        $this->criarConsulente($senha);
         $this->descarregarFilas();
 
         AgregarMetricasCategoria::dispatchSync();
@@ -314,6 +379,105 @@ class CatalogoMapeadoSeeder extends Seeder
         }
     }
 
+    /**
+     * Loja Demo Catálogo: consulente da apresentação, fora da amostra de todas
+     * as outras lojas. Não usa o sorteio (ver o cabeçalho).
+     */
+    private function criarConsulente(string $senha): void
+    {
+        $user = User::create([
+            'name' => 'Lojista '.self::NOME_CONSULENTE,
+            'email' => self::EMAIL_CONSULENTE,
+            'email_verified_at' => now(),
+            'password' => Hash::make($senha),
+        ]);
+
+        $inferido = app(OnboardingService::class)->inferirDadosDaLoja(
+            self::FAIXA_CONSULENTE, self::POSICIONAMENTO_CONSULENTE, self::REGIME, self::CANAIS_CONSULENTE
+        );
+
+        $loja = new Loja(array_merge($inferido['loja'], [
+            'user_id' => $user->id,
+            'nome' => self::NOME_CONSULENTE,
+        ]));
+        // Fora de $fillable: nenhuma rota marca origem nem tira loja da amostra.
+        $loja->definirOrigem(Loja::ORIGEM_CATALOGO_MAPEADO);
+        $loja->entra_na_amostra = false;
+        $loja->save();
+
+        foreach ($inferido['canais'] as $canal) {
+            $loja->canais()->create(array_merge($canal, ['ativo' => true]));
+        }
+
+        // Mesma conta de PrecificacaoController: a maior taxa entre os canais ativos.
+        $taxaCanal = (float) $loja->canaisAtivos()->max('taxa_percentual');
+        $margemBruta = (float) $this->premissas['margem_bruta'][self::POSICIONAMENTO_CONSULENTE];
+        $cadastro = now()->subDays(30)->startOfDay();
+        $sequencia = 0;
+
+        foreach (self::PRODUTOS_CONSULENTE as $chave => $produtos) {
+            if (! isset($this->subCategorias[$chave])) {
+                throw new RuntimeException("Loja Demo Catálogo: a sub-categoria \"{$chave}\" não existe na taxonomia.");
+            }
+
+            $categoria = Categoria::create([
+                'loja_id' => $loja->id,
+                'nome' => $this->rotulo($chave),
+                'sub_categoria_id' => $this->subCategorias[$chave]->id,
+            ]);
+
+            foreach ($produtos as [$nome, $preco]) {
+                $custo = round($preco * (1 - $margemBruta), 2);
+                $id = (string) Str::uuid();
+
+                $this->filaProdutos[] = [
+                    'id' => $id,
+                    'loja_id' => $loja->id,
+                    'categoria_id' => $categoria->id,
+                    'nome' => $nome,
+                    'genero' => 'feminino',
+                    'sku' => sprintf('CM-DC-%03d', ++$sequencia),
+                    'custo_aquisicao' => $custo,
+                    'frete_entrada_unitario' => 0,
+                    'preco_piso' => app(PricingEngine::class)->composicao(
+                        custoAquisicao: $custo,
+                        freteEntradaUnitario: 0.0,
+                        aliquotaEfetiva: (float) $loja->aliquota_efetiva,
+                        taxaCanal: $taxaCanal,
+                        custoFixoMensal: (float) $loja->custo_fixo_mensal,
+                        volumeVendasEsperado: (int) $loja->volume_vendas_esperado,
+                    )['preco_piso'],
+                    'preco_venda_atual' => $preco,
+                    'preco_origem' => 'manual',
+                    'status' => 'ativo',
+                    'data_cadastro' => $cadastro,
+                    'created_at' => $cadastro,
+                    'updated_at' => $cadastro,
+                ];
+
+                foreach (self::ESTOQUE_CONSULENTE as $tamanho => $quantidade) {
+                    $this->filaVariantes[] = [
+                        'id' => (string) Str::uuid(),
+                        'produto_id' => $id,
+                        'tamanho' => $tamanho,
+                        'quantidade_estoque' => $quantidade,
+                        'estoque_minimo_alerta' => 1,
+                        'created_at' => $cadastro,
+                        'updated_at' => $cadastro,
+                    ];
+                }
+            }
+        }
+    }
+
+    /** A Loja Demo Catálogo, se já foi criada. */
+    public static function lojaConsulente(): ?Loja
+    {
+        return Loja::where('origem_dados', Loja::ORIGEM_CATALOGO_MAPEADO)
+            ->whereRelation('user', 'email', self::EMAIL_CONSULENTE)
+            ->first();
+    }
+
     // ─────────────────────────────────────────────────────────────────────
     // PRODUTOS E VENDAS (mesma mecânica do DemoSeeder)
     // ─────────────────────────────────────────────────────────────────────
@@ -470,9 +634,9 @@ class CatalogoMapeadoSeeder extends Seeder
         }
         ksort($chaves);
 
-        // A vista pedida é a de uma loja "medio"; a "premium" vai junto porque é
-        // onde está a maior parte do catálogo mapeado.
-        foreach (['medio', 'premium'] as $posicionamento) {
+        // A vista de uma loja "medio" do catálogo; a premium é a da Loja Demo
+        // Catálogo, logo abaixo.
+        foreach (['medio'] as $posicionamento) {
             $consulente = $this->consulente($catalogos, $posicionamento);
 
             if ($consulente === null) {
@@ -483,6 +647,13 @@ class CatalogoMapeadoSeeder extends Seeder
 
             $this->command->info("Camada 3 vista da {$consulente->nome} ({$posicionamento}; a própria loja não entra na amostra):");
             $this->tabelaDaCamada3($consulente, array_keys($chaves));
+        }
+
+        $consulente = self::lojaConsulente();
+        if ($consulente !== null) {
+            $this->command->info('Camada 3 vista da '.self::NOME_CONSULENTE.' (premium, fora da amostra das outras lojas). '
+                .'Acesso: '.self::EMAIL_CONSULENTE.', senha de DEMO_PASSWORD.');
+            $this->tabelaDaCamada3($consulente, array_keys(self::PRODUTOS_CONSULENTE));
         }
     }
 

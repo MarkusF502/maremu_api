@@ -549,7 +549,7 @@ class DemoSeederTest extends TestCase
         $this->assertSame($antes, $retrato($idsAntes));
         // As lojas do catálogo mapeado foram criadas normalmente ao lado delas.
         $this->assertSame(
-            count(\Database\Seeders\CatalogoMapeadoSeeder::lerCatalogos()),
+            count(\Database\Seeders\CatalogoMapeadoSeeder::lerCatalogos()) + 1, // + Loja Demo Catálogo
             DB::table('lojas')->join('users', 'users.id', '=', 'lojas.user_id')
                 ->where('users.email', 'like', '%@'.\Database\Seeders\CatalogoMapeadoSeeder::DOMINIO)->count(),
         );

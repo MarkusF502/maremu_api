@@ -123,10 +123,22 @@ class CatalogoMapeadoProducaoTest extends TestCase
         $this->seed(CatalogoMapeadoSeeder::class);
 
         $this->artisan('catalogo:verificar-producao')
-            ->expectsOutputToContain('Usuários no domínio: 14')
+            ->expectsOutputToContain('Usuários no domínio: 15')
+            ->expectsOutputToContain('Origem catalogo_mapeado, fora da amostra das outras lojas, posicionamento premium')
             ->expectsOutputToContain('Este banco foi comparado com o lado "depois"')
             ->expectsOutputToContain('BATE')
             ->assertSuccessful();
+    }
+
+    public function test_loja_demo_catalogo_dentro_da_amostra_bloqueia(): void
+    {
+        $this->seed(DemoSeeder::class);
+        $this->seed(CatalogoMapeadoSeeder::class);
+        DB::table('lojas')->where('id', CatalogoMapeadoSeeder::lojaConsulente()->id)->update(['entra_na_amostra' => true]);
+
+        $this->artisan('catalogo:verificar-producao')
+            ->expectsOutputToContain('a Loja Demo Catálogo está com entra_na_amostra = true')
+            ->assertFailed();
     }
 
     public function test_mundo_demo_diferente_da_simulacao_aparece_como_diferenca(): void
@@ -257,16 +269,18 @@ class CatalogoMapeadoProducaoTest extends TestCase
             $this->artisan('catalogo:verificar-producao', ['--desde' => $arquivo])
                 ->expectsOutputToContain('Lojas reais: IGUAIS ao retrato salvo')
                 ->expectsTable(['tabela', 'no retrato salvo', 'agora', 'diferença'], [
-                    ['canais_venda_loja', 47, 61, '+14'],
-                    ['categorias', 128, 224, '+96'],
+                    // 14 lojas dos JSON + a Loja Demo Catálogo (2 canais, 5 categorias,
+                    // 15 produtos em P/M/G, sem venda).
+                    ['canais_venda_loja', 47, 63, '+16'],
+                    ['categorias', 128, 229, '+101'],
                     ['itens_pedido', 2273, 5218, '+2945'],
-                    ['lojas', 29, 43, '+14'],
+                    ['lojas', 29, 44, '+15'],
                     // A loja real não tinha métrica: o job do seeder criou uma.
-                    ['metricas_categoria_loja', 127, 224, '+97'],
+                    ['metricas_categoria_loja', 127, 229, '+102'],
                     ['pedidos', 2273, 5218, '+2945'],
-                    ['produtos', 517, 1295, '+778'],
-                    ['users', 29, 43, '+14'],
-                    ['variantes_produto', 1549, 2327, '+778'],
+                    ['produtos', 517, 1310, '+793'],
+                    ['users', 29, 44, '+15'],
+                    ['variantes_produto', 1549, 2372, '+823'],
                 ])
                 ->expectsOutputToContain('conferência pós-gravação')
                 ->assertSuccessful();
@@ -363,7 +377,7 @@ class CatalogoMapeadoProducaoTest extends TestCase
         $this->assertSame(0, DB::table('metricas_categoria_loja')->where('loja_id', $real->id)->count());
 
         $this->seed(CatalogoMapeadoSeeder::class);
-        $this->assertSame(14, DB::table('lojas')->where('is_demo', true)
+        $this->assertSame(15, DB::table('lojas')->where('is_demo', true)
             ->whereIn('user_id', User::where('email', 'like', '%@'.CatalogoMapeadoSeeder::DOMINIO)->select('id'))->count());
 
         $this->artisan('catalogo:remover-lojas', ['--force' => true])->assertSuccessful();
@@ -404,7 +418,7 @@ class CatalogoMapeadoProducaoTest extends TestCase
         $antes = $this->conteudoDoBanco();
 
         $this->artisan('catalogo:remover-lojas')
-            ->expectsConfirmation('Apagar 14 lojas do catálogo mapeado e o que pende delas?', 'no')
+            ->expectsConfirmation('Apagar 15 lojas do catálogo mapeado e o que pende delas?', 'no')
             ->assertFailed();
 
         $this->assertSame($antes, $this->conteudoDoBanco());
@@ -429,7 +443,7 @@ class CatalogoMapeadoProducaoTest extends TestCase
 
         $this->seed(CatalogoMapeadoSeeder::class);
 
-        $this->assertSame(14, User::where('email', 'like', '%@'.CatalogoMapeadoSeeder::DOMINIO)->count());
+        $this->assertSame(15, User::where('email', 'like', '%@'.CatalogoMapeadoSeeder::DOMINIO)->count());
     }
 
     // ─── apoio ───────────────────────────────────────────────────────────

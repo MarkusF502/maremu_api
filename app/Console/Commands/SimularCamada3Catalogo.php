@@ -12,7 +12,8 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Simula, num banco SQLite descartável, o efeito do CatalogoMapeadoSeeder na
- * camada 3 da Loja Demo Apresentação.
+ * camada 3 da Loja Demo Apresentação (com as origens separadas, nenhum) e a
+ * camada 3 que a Loja Demo Catálogo passa a ver.
  *
  * Reproduz o mundo demo da produção com o DemoSeeder (determinístico: semente
  * fixa), tira o retrato, roda o CatalogoMapeadoSeeder e tira o retrato de
@@ -48,6 +49,11 @@ class SimularCamada3Catalogo extends Command
         $this->table(
             ['sub-categoria', 'ela vende', 'lojas antes', 'p25 / mediana / p75 antes', 'lojas depois', 'p25 / mediana / p75 depois', 'muda'],
             self::tabelaAntesDepois($resultado['antes']['camada3'], $resultado['depois']['camada3']),
+        );
+        $this->info('Camada 3 da Loja Demo Catálogo, depois do CatalogoMapeadoSeeder (só as sub-categorias que ela vende):');
+        $this->table(
+            ['sub-categoria', 'ela vende', 'amostra', 'preço p25 / mediana / p75', 'filtros'],
+            VerificarProducaoCatalogo::linhasDaCamada3(array_filter($resultado['depois']['camada3_catalogo'], fn (array $l) => $l['vende'])),
         );
         $this->line("Referência gravada em {$saida}");
 
