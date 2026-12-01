@@ -588,7 +588,7 @@ class CatalogoMapeadoSeederTest extends TestCase
 
         $this->assertNotEmpty($motivos);
         foreach ($motivos as $motivo) {
-            $this->assertStringContainsString('lojas parecidas com a sua (preços reais de catálogos) vendem', $motivo);
+            $this->assertStringContainsString('lojas parecidas com a sua (preços reais de catálogos, vendas simuladas) vendem', $motivo);
         }
     }
 
