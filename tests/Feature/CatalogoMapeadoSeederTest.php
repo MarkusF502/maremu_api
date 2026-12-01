@@ -575,6 +575,23 @@ class CatalogoMapeadoSeederTest extends TestCase
         $this->assertSame($antes, $vistas());
     }
 
+    /** Recomendação de cenário pela camada 3 do catálogo: o motivo diz a origem. */
+    public function test_recomendacao_da_loja_demo_catalogo_indica_precos_reais_de_catalogos(): void
+    {
+        $this->seed(CatalogoMapeadoSeeder::class);
+        $loja = CatalogoMapeadoSeeder::lojaConsulente();
+
+        $avaliacoes = app(\App\Services\RecomendacaoCenarioDados::class)->avaliar($loja, $loja->produtos()->get());
+        $motivos = collect($avaliacoes)
+            ->filter(fn (array $a) => $a['disponivel'] && $a['origem_recomendacao'] === 'lojas_similares')
+            ->pluck('motivo');
+
+        $this->assertNotEmpty($motivos);
+        foreach ($motivos as $motivo) {
+            $this->assertStringContainsString('lojas parecidas com a sua (preços reais de catálogos) vendem', $motivo);
+        }
+    }
+
     // ─── trava de ambiente ───────────────────────────────────────────────
 
     public function test_recusa_rodar_em_producao_sem_autorizacao_explicita(): void

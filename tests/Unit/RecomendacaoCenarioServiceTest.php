@@ -244,7 +244,60 @@ class RecomendacaoCenarioServiceTest extends TestCase
             $this->hoje,
         );
 
-        $this->assertSame(['giro_dias' => 30.0, 'origem' => R::LOJAS_SIMILARES], $referencia);
+        // A faixa sem origem_amostra (API anterior ao campo) vale como real.
+        $this->assertSame(['giro_dias' => 30.0, 'origem' => R::LOJAS_SIMILARES, 'origem_amostra' => 'real'], $referencia);
+    }
+
+    // ─── origem da amostra no motivo ─────────────────────────────────────
+
+    /** @return array<string, array{0: string, 1: string}> */
+    public static function origensDaAmostra(): array
+    {
+        return [
+            'real' => ['real', 'lojas parecidas com a sua vendem'],
+            'demo_sintetico' => ['demo_sintetico', 'lojas parecidas com a sua (simuladas) vendem'],
+            'catalogo_mapeado' => ['catalogo_mapeado', 'lojas parecidas com a sua (preços reais de catálogos) vendem'],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('origensDaAmostra')]
+    public function test_referencia_de_lojas_similares_leva_a_origem_da_amostra(string $origem, string $texto): void
+    {
+        $faixa = $this->camada3(30.0) + ['origem_amostra' => $origem];
+
+        $referencia = $this->servico->referencia(null, 0, $faixa, $this->hoje);
+
+        $this->assertSame(['giro_dias' => 30.0, 'origem' => R::LOJAS_SIMILARES, 'origem_amostra' => $origem], $referencia);
+    }
+
+    /** Nos três caminhos do motivo: nunca vendeu, parado e comparação de giro. */
+    #[\PHPUnit\Framework\Attributes\DataProvider('origensDaAmostra')]
+    public function test_motivo_de_lojas_similares_indica_a_origem_da_amostra(string $origem, string $texto): void
+    {
+        $referencia = $this->servico->referencia(null, 0, $this->camada3(10.0) + ['origem_amostra' => $origem], $this->hoje);
+
+        $motivos = [
+            $this->servico->avaliar($this->sinais(diasSemVenda: 40, unidades: 0, giroProduto: null) + ['nunca_vendeu' => true], $referencia)['motivo'],
+            $this->servico->avaliar($this->sinais(diasSemVenda: 40), $referencia)['motivo'],
+            $this->servico->avaliar($this->sinais(), $referencia)['motivo'],
+        ];
+
+        foreach ($motivos as $motivo) {
+            $this->assertStringContainsString($texto.' uma peça a cada 10 dias', $motivo);
+        }
+        if ($origem === 'real') {
+            foreach ($motivos as $motivo) {
+                $this->assertStringNotContainsString('(', $motivo);
+            }
+        }
+    }
+
+    public function test_referencia_propria_nao_ganha_aviso_de_origem(): void
+    {
+        $avaliacao = $this->servico->avaliar($this->sinais(diasSemVenda: 40), $this->referencia(10.0));
+
+        $this->assertStringContainsString('sua loja vende uma peça a cada 10 dias', $avaliacao['motivo']);
+        $this->assertStringNotContainsString('(', $avaliacao['motivo']);
     }
 
     public function test_metrica_com_giro_nulo_nao_serve(): void

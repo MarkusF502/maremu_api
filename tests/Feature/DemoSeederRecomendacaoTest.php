@@ -75,7 +75,7 @@ class DemoSeederRecomendacaoTest extends TestCase
         $this->assertSame(40, $estampada['sinais']['dias_sem_venda']);
         $this->assertNull($estampada['sinais']['razao_giro_produto']);
 
-        $this->assertStringContainsString('lojas parecidas com a sua', $avaliacoes[$produtos['Calça de linho']->id]['motivo']);
+        $this->assertStringContainsString('lojas parecidas com a sua (simuladas) vendem', $avaliacoes[$produtos['Calça de linho']->id]['motivo']);
     }
 
     public function test_na_listagem_so_os_casos_de_demonstracao_mostram_selo(): void

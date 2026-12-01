@@ -29,6 +29,18 @@ class RecomendacaoCenarioService
 
     public const LOJAS_SIMILARES = 'lojas_similares';
 
+    /** Origem da amostra da camada 3 sem aviso no motivo: lojas reais. */
+    private const AMOSTRA_REAL = 'real';
+
+    /**
+     * Aviso de origem depois de "lojas parecidas com a sua", o mesmo da faixa
+     * de mercado na tela: amostra de demonstração nunca passa por mercado real.
+     */
+    private const AVISO_DA_AMOSTRA = [
+        'demo_sintetico' => ' (simuladas)',
+        'catalogo_mapeado' => ' (preços reais de catálogos)',
+    ];
+
     public const SEM_RECOMENDACAO = 'sem_recomendacao';
 
     public const SEM_ESTOQUE = 'sem_estoque';
@@ -62,8 +74,12 @@ class RecomendacaoCenarioService
      *
      * @param  object|array<string, mixed>|null  $metricaMaisRecente  com periodo_referencia e giro_medio_dias
      * @param  int  $produtosComVenda  produtos da categoria com venda nos últimos 90 dias
+     * Na referência de lojas_similares vai junto a origem da amostra da camada
+     * 3 (`origem_amostra`: real, demo_sintetico ou catalogo_mapeado; sem o
+     * campo, real), para o motivo dizer de que lojas é a régua.
+     *
      * @param  array<string, mixed>|null  $faixaCamada3  saída de Camada3MercadoService::faixaDeMercado()
-     * @return array{giro_dias: float, origem: string}|null
+     * @return array{giro_dias: float, origem: string, origem_amostra?: string}|null
      */
     public function referencia(object|array|null $metricaMaisRecente, int $produtosComVenda, ?array $faixaCamada3, CarbonInterface $hoje): ?array
     {
@@ -80,7 +96,11 @@ class RecomendacaoCenarioService
         $giroMercado = ($faixaCamada3['disponivel'] ?? false) ? ($faixaCamada3['giro']['mediana'] ?? null) : null;
 
         if ($giroMercado !== null && (float) $giroMercado > 0) {
-            return ['giro_dias' => round((float) $giroMercado, 2), 'origem' => self::LOJAS_SIMILARES];
+            return [
+                'giro_dias' => round((float) $giroMercado, 2),
+                'origem' => self::LOJAS_SIMILARES,
+                'origem_amostra' => (string) ($faixaCamada3['origem_amostra'] ?? self::AMOSTRA_REAL),
+            ];
         }
 
         return null;
@@ -121,7 +141,7 @@ class RecomendacaoCenarioService
      * recomendação: é o que vai para logs_recomendacao_cenario.
      *
      * @param  array{estoque: int|float, unidades_vendidas_90d: int, giro_produto_dias: float|null, dias_sem_venda: int, nunca_vendeu?: bool}  $sinais
-     * @param  array{giro_dias: float, origem: string}|null  $referencia
+     * @param  array{giro_dias: float, origem: string, origem_amostra?: string}|null  $referencia
      * @return array{
      *   disponivel: bool,
      *   cenario_recomendado: string|null,
@@ -139,6 +159,7 @@ class RecomendacaoCenarioService
         $minimoUnidades = (int) $this->parametros['minimo_unidades_90d'];
         $giroReferencia = $referencia['giro_dias'] ?? null;
         $origem = $referencia['origem'] ?? self::SEM_RECOMENDACAO;
+        $quem = $this->quem($origem, $referencia['origem_amostra'] ?? null);
 
         // Com poucas vendas o giro do produto não é confiável: nem sai no sinal.
         $giroProduto = $unidades >= $minimoUnidades && $sinais['giro_produto_dias'] !== null
@@ -164,9 +185,9 @@ class RecomendacaoCenarioService
         if ($diasSemVenda >= (float) $this->parametros['fator_dias_sem_venda'] * $giroReferencia) {
             $motivo = ($sinais['nunca_vendeu'] ?? false)
                 ? sprintf('Este produto nunca vendeu e está há %s em estoque; nesta categoria, %s uma peça a cada %s.',
-                    $this->dias($diasSemVenda), $this->quem($origem), $this->dias($giroReferencia))
+                    $this->dias($diasSemVenda), $quem, $this->dias($giroReferencia))
                 : sprintf('Este produto está há %s sem venda; nesta categoria, %s uma peça a cada %s.',
-                    $this->dias($diasSemVenda), $this->quem($origem), $this->dias($giroReferencia));
+                    $this->dias($diasSemVenda), $quem, $this->dias($giroReferencia));
 
             return $this->recomendado(self::LIQUIDACAO, $origem, $motivo, $saida);
         }
@@ -180,7 +201,7 @@ class RecomendacaoCenarioService
         $saida['razao_giro_produto'] = $razao;
 
         $comparacao = sprintf('Este produto vende uma peça a cada %s; nesta categoria, %s uma peça a cada %s',
-            $this->dias($giroProduto), $this->quem($origem), $this->dias($giroReferencia));
+            $this->dias($giroProduto), $quem, $this->dias($giroReferencia));
 
         if ($razao >= (float) $this->parametros['razao_liquidacao']) {
             return $this->recomendado(self::LIQUIDACAO, $origem, $comparacao.'. Ele está girando mais devagar que a categoria.', $saida);
@@ -250,12 +271,17 @@ class RecomendacaoCenarioService
         ];
     }
 
-    /** "sua loja vende" ou "lojas parecidas com a sua vendem". */
-    private function quem(string $origem): string
+    /**
+     * "sua loja vende" ou "lojas parecidas com a sua vendem", com o aviso da
+     * origem da amostra: "lojas parecidas com a sua (simuladas) vendem".
+     */
+    private function quem(string $origem, ?string $origemAmostra): string
     {
-        return $origem === self::LOJAS_SIMILARES
-            ? 'lojas parecidas com a sua vendem'
-            : 'sua loja vende';
+        if ($origem !== self::LOJAS_SIMILARES) {
+            return 'sua loja vende';
+        }
+
+        return 'lojas parecidas com a sua'.(self::AVISO_DA_AMOSTRA[$origemAmostra ?? self::AMOSTRA_REAL] ?? '').' vendem';
     }
 
     /** 18 → "18 dias"; 4.25 → "4,3 dias"; 1 → "1 dia". */
