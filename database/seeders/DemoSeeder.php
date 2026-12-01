@@ -43,8 +43,10 @@ use RuntimeException;
  * fictícias em `@catalogo.maremu.demo`) também não. Em `production` o seeder se
  * recusa a rodar sem `DEMO_SEED_ALLOW=true` no ambiente.
  *
- * Lojas demo de domínios diferentes ficam no mesmo mundo da camada 3 (ela separa
- * só demo de real): com as duas no banco, uma entra na amostra da outra.
+ * As lojas ficam com `origem_dados = demo_sintetico` (e `is_demo = true`). A
+ * camada 3 compara cada loja só com lojas da mesma origem: as do catálogo
+ * mapeado (`catalogo_mapeado`) e as reais nunca entram na amostra destas, nem
+ * estas na delas.
  *
  * A única coisa que o seeder faz fora do mundo demo é rodar, no final, o job
  * AgregarMetricasCategoria — o mesmo do cron diário. Ele recalcula a janela de
@@ -533,7 +535,7 @@ class DemoSeeder extends Seeder
             'nome' => $nome,
         ]));
         // Fora de $fillable: nenhuma rota marca uma loja como demonstração.
-        $loja->is_demo = true;
+        $loja->definirOrigem(Loja::ORIGEM_DEMO_SINTETICO);
         $loja->save();
 
         foreach ($inferido['canais'] as $canal) {

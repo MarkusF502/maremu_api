@@ -32,13 +32,28 @@ class LojaFactory extends Factory
     }
 
     /**
-     * Loja de demonstração. Como `is_demo` fica fora de `$fillable`, o estado
-     * atribui o valor direto no modelo antes de ele ser gravado.
+     * Loja de demonstração sintética (a do DemoSeeder). Como `is_demo` e
+     * `origem_dados` ficam fora de `$fillable`, o estado atribui o valor direto
+     * no modelo antes de ele ser gravado.
      */
     public function demo(): static
     {
+        return $this->origem(Loja::ORIGEM_DEMO_SINTETICO);
+    }
+
+    /** Loja de uma origem de dados (real, demo_sintetico ou catalogo_mapeado). */
+    public function origem(string $origem): static
+    {
+        return $this->afterMaking(function (Loja $loja) use ($origem): void {
+            $loja->definirOrigem($origem);
+        });
+    }
+
+    /** Loja que nunca entra na amostra da camada 3 de outra loja. */
+    public function foraDaAmostra(): static
+    {
         return $this->afterMaking(function (Loja $loja): void {
-            $loja->is_demo = true;
+            $loja->entra_na_amostra = false;
         });
     }
 }

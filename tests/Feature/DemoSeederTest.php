@@ -88,7 +88,7 @@ class DemoSeederTest extends TestCase
         $this->semear();
 
         $this->assertSame(
-            ['disponivel' => false, 'motivo' => 'amostra_insuficiente'],
+            ['disponivel' => false, 'origem_amostra' => 'demo_sintetico', 'motivo' => 'amostra_insuficiente'],
             $this->consultar('Casacos e jaquetas'),
         );
     }
@@ -131,7 +131,7 @@ class DemoSeederTest extends TestCase
         $this->semear();
 
         $this->assertSame(
-            ['disponivel' => false, 'motivo' => 'sub_categoria_nao_comparavel'],
+            ['disponivel' => false, 'origem_amostra' => 'demo_sintetico', 'motivo' => 'sub_categoria_nao_comparavel'],
             $this->consultar('Acessórios de inverno'),
         );
     }
@@ -141,7 +141,7 @@ class DemoSeederTest extends TestCase
         $this->semear();
 
         $this->assertSame(
-            ['disponivel' => false, 'motivo' => 'categoria_sem_classificacao'],
+            ['disponivel' => false, 'origem_amostra' => 'demo_sintetico', 'motivo' => 'categoria_sem_classificacao'],
             $this->consultar('Bazar'),
         );
     }
@@ -389,7 +389,7 @@ class DemoSeederTest extends TestCase
         $categoria = $real->categorias()->whereRelation('subCategoria', 'nome', 'Geral')->first();
 
         $this->assertSame(
-            ['disponivel' => false, 'motivo' => 'amostra_insuficiente'],
+            ['disponivel' => false, 'origem_amostra' => 'real', 'motivo' => 'amostra_insuficiente'],
             $this->mercado->faixaDeMercado($real->fresh(), $categoria),
         );
     }
@@ -404,6 +404,22 @@ class DemoSeederTest extends TestCase
         $this->assertTrue(Loja::where('id', $real->id)->exists());
         $this->assertTrue(User::where('id', $real->user_id)->exists());
         $this->assertSame(1, Loja::where('is_demo', false)->count());
+    }
+
+    public function test_lojas_do_seeder_sao_demo_sintetico_e_entram_na_amostra(): void
+    {
+        $real = $this->criarLojaReal();
+        $this->semear();
+
+        $doSeeder = Loja::whereIn('user_id', User::where('email', 'like', '%@maremu.demo')->select('id'))->get();
+
+        $this->assertNotEmpty($doSeeder);
+        foreach ($doSeeder as $loja) {
+            $this->assertSame('demo_sintetico', $loja->origem_dados, $loja->nome);
+            $this->assertTrue($loja->is_demo, $loja->nome);
+            $this->assertTrue($loja->entra_na_amostra, $loja->nome);
+        }
+        $this->assertSame('real', $real->fresh()->origem_dados);
     }
 
     public function test_nao_apaga_loja_demo_de_outro_dominio(): void
@@ -453,6 +469,129 @@ class DemoSeederTest extends TestCase
         $this->assertSame([], array_intersect($idsPrimeira, $idsSegunda));
         $this->assertNotSame($consulentePrimeira, $this->consulente->id);
         $this->assertSame($esperadas + 1, Loja::where('is_demo', true)->count());
+    }
+
+    public function test_rodar_depois_do_catalogo_mapeado_mantem_as_lojas_ficticias(): void
+    {
+        $this->seed(\Database\Seeders\CatalogoMapeadoSeeder::class);
+
+        $ficticias = fn () => DB::table('lojas')
+            ->join('users', 'users.id', '=', 'lojas.user_id')
+            ->where('users.email', 'like', '%@'.\Database\Seeders\CatalogoMapeadoSeeder::DOMINIO);
+        $catalogo = fn () => DB::table('produtos')
+            ->whereIn('loja_id', $ficticias()->select('lojas.id'))
+            ->orderBy('sku')
+            ->get(['sku', 'nome', 'preco_venda_atual', 'custo_aquisicao'])
+            ->map(fn ($linha) => (array) $linha)
+            ->all();
+
+        $lojasAntes = $ficticias()->count();
+        $produtosAntes = $catalogo();
+
+        $this->semear();
+        $this->semear();
+
+        $this->assertGreaterThan(0, $lojasAntes);
+        $this->assertSame($lojasAntes, $ficticias()->count());
+        $this->assertSame($produtosAntes, $catalogo());
+        // As lojas do próprio DemoSeeder foram criadas normalmente ao lado delas.
+        $this->assertSame(
+            count((new \ReflectionClassConstant(DemoSeeder::class, 'LOJAS_SEMELHANTES'))->getValue()) + 1,
+            DB::table('lojas')->join('users', 'users.id', '=', 'lojas.user_id')->where('users.email', 'like', '%@maremu.demo')->count(),
+        );
+    }
+
+    /**
+     * O sentido inverso: com o cenário do DemoSeeder já no banco, rodar o
+     * CatalogoMapeadoSeeder (duas vezes) não muda nenhuma linha de cadastro,
+     * estoque ou venda das lojas do DemoSeeder. Métricas ficam de fora: o job
+     * AgregarMetricasCategoria as recalcula para todas as lojas.
+     */
+    public function test_catalogo_mapeado_depois_dele_mantem_as_lojas_do_demo_seeder(): void
+    {
+        $this->semear();
+
+        $lojasDoDemo = fn () => DB::table('lojas')
+            ->join('users', 'users.id', '=', 'lojas.user_id')
+            ->where('lojas.is_demo', true)
+            ->where('users.email', 'like', '%@maremu.demo')
+            ->pluck('lojas.id')
+            ->sort()
+            ->values()
+            ->all();
+        $retrato = function (array $ids): array {
+            $linhas = fn ($consulta) => $consulta->orderBy('id')->get()->map(fn ($l) => (array) $l)->all();
+            $produtos = DB::table('produtos')->whereIn('loja_id', $ids)->select('id');
+            $pedidos = DB::table('pedidos')->whereIn('loja_id', $ids)->select('id');
+
+            return [
+                'users' => $linhas(DB::table('users')->whereIn('id', DB::table('lojas')->whereIn('id', $ids)->select('user_id'))),
+                'lojas' => $linhas(DB::table('lojas')->whereIn('id', $ids)),
+                'canais_venda_loja' => $linhas(DB::table('canais_venda_loja')->whereIn('loja_id', $ids)),
+                'categorias' => $linhas(DB::table('categorias')->whereIn('loja_id', $ids)),
+                'produtos' => $linhas(DB::table('produtos')->whereIn('loja_id', $ids)),
+                'variantes_produto' => $linhas(DB::table('variantes_produto')->whereIn('produto_id', $produtos)),
+                'pedidos' => $linhas(DB::table('pedidos')->whereIn('loja_id', $ids)),
+                'itens_pedido' => $linhas(DB::table('itens_pedido')->whereIn('pedido_id', $pedidos)),
+            ];
+        };
+
+        $idsAntes = $lojasDoDemo();
+        $antes = $retrato($idsAntes);
+
+        $this->seed(\Database\Seeders\CatalogoMapeadoSeeder::class);
+        $this->seed(\Database\Seeders\CatalogoMapeadoSeeder::class);
+
+        $this->assertNotEmpty($idsAntes);
+        $this->assertNotEmpty($antes['produtos']);
+        $this->assertNotEmpty($antes['itens_pedido']);
+        $this->assertSame($idsAntes, $lojasDoDemo());
+        $this->assertSame($antes, $retrato($idsAntes));
+        // As lojas do catálogo mapeado foram criadas normalmente ao lado delas.
+        $this->assertSame(
+            count(\Database\Seeders\CatalogoMapeadoSeeder::lerCatalogos()) + 1, // + Loja Demo Catálogo
+            DB::table('lojas')->join('users', 'users.id', '=', 'lojas.user_id')
+                ->where('users.email', 'like', '%@'.\Database\Seeders\CatalogoMapeadoSeeder::DOMINIO)->count(),
+        );
+    }
+
+    /**
+     * Camada 3 nos dois sentidos com os dois seeders: o catálogo mapeado não
+     * muda nenhuma faixa vista pela Loja Demo Apresentação, e o DemoSeeder
+     * (rodado de novo) não muda nenhuma faixa vista pelas lojas do catálogo.
+     */
+    public function test_um_seeder_nao_muda_a_camada_3_das_lojas_do_outro(): void
+    {
+        $this->semear();
+        $retratista = app(\App\Support\CatalogoMapeado\RetratoDoMundoDemo::class);
+        $apresentacaoAntes = $retratista->camada3();
+
+        $this->seed(\Database\Seeders\CatalogoMapeadoSeeder::class);
+
+        $this->assertNotEmpty($apresentacaoAntes);
+        $this->assertSame($apresentacaoAntes, $retratista->camada3());
+
+        $vistaDoCatalogo = function (): array {
+            $vistas = [];
+            $lojas = Loja::where('origem_dados', 'catalogo_mapeado')->with('categorias')->orderBy('nome')->get();
+            foreach ($lojas as $loja) {
+                foreach ($loja->categorias->sortBy('nome') as $categoria) {
+                    $vistas[$loja->nome.'|'.$categoria->nome] = $this->mercado->faixaDeMercado($loja, $categoria);
+                }
+            }
+
+            return $vistas;
+        };
+        $catalogoAntes = $vistaDoCatalogo();
+
+        $this->semear();
+
+        $disponiveis = array_filter($catalogoAntes, fn (array $f) => $f['disponivel']);
+        $this->assertNotEmpty($disponiveis);
+        foreach ($disponiveis as $faixa) {
+            $this->assertSame('catalogo_mapeado', $faixa['origem_amostra']);
+        }
+        $this->assertSame($catalogoAntes, $vistaDoCatalogo());
     }
 
     // ─── trava de ambiente ───────────────────────────────────────────────
