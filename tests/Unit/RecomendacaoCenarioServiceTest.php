@@ -256,7 +256,7 @@ class RecomendacaoCenarioServiceTest extends TestCase
         return [
             'real' => ['real', 'lojas parecidas com a sua vendem'],
             'demo_sintetico' => ['demo_sintetico', 'lojas parecidas com a sua (simuladas) vendem'],
-            'catalogo_mapeado' => ['catalogo_mapeado', 'lojas parecidas com a sua (preços reais de catálogos) vendem'],
+            'catalogo_mapeado' => ['catalogo_mapeado', 'lojas parecidas com a sua (preços reais de catálogos, vendas simuladas) vendem'],
         ];
     }
 

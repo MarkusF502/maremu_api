@@ -33,12 +33,15 @@ class RecomendacaoCenarioService
     private const AMOSTRA_REAL = 'real';
 
     /**
-     * Aviso de origem depois de "lojas parecidas com a sua", o mesmo da faixa
-     * de mercado na tela: amostra de demonstração nunca passa por mercado real.
+     * Aviso de origem depois de "lojas parecidas com a sua": amostra de
+     * demonstração nunca passa por mercado real. O motivo fala de giro, que
+     * vem das vendas; no catálogo mapeado só os preços são reais e as vendas
+     * foram geradas pelo seeder, por isso o aviso aqui é mais longo que o da
+     * faixa de mercado na tela, que usa só preços ("preços reais de catálogos").
      */
     private const AVISO_DA_AMOSTRA = [
         'demo_sintetico' => ' (simuladas)',
-        'catalogo_mapeado' => ' (preços reais de catálogos)',
+        'catalogo_mapeado' => ' (preços reais de catálogos, vendas simuladas)',
     ];
 
     public const SEM_RECOMENDACAO = 'sem_recomendacao';
